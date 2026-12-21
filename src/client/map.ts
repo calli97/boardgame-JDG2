@@ -155,7 +155,7 @@ for (const a of ARCS) {
 export const TOUCHING = new Set(ARCS.filter((a) => a.sides[0] && a.sides[1]).map((a) => [...a.sides].sort().join("-")));
 
 /** Los que se unen dando la vuelta al mundo: [sale por la izquierda, sale por la derecha]. */
-export const AROUND: [string, string][] = [["alaska", "chukchi"], ["chile", "australia"]];
+export const AROUND: [string, string][] = [["alaska", "chukchi"], ["alaska", "kamchatka"], ["california", "tonga"], ["chile", "australia"]];
 const isAround = (a: string, b: string) => AROUND.some((p) => p.includes(a) && p.includes(b));
 
 /** Líneas punteadas de los límites marítimos. */
@@ -182,7 +182,8 @@ for (const a of COUNTRY_IDS)
 for (const [west, east] of AROUND) {
   const w = SHAPES[west]!.center;
   const e = SHAPES[east]!.center;
-  SEA_LINES.push({ id: `${west}-borde`, from: w, to: [-20, w[1]] }, { id: `${east}-borde`, from: e, to: [WIDTH + 20, e[1]] });
+  if (!SEA_LINES.some((l) => l.id === `${west}-borde`)) SEA_LINES.push({ id: `${west}-borde`, from: w, to: [-20, w[1]] });
+  SEA_LINES.push({ id: `${east}-borde`, from: e, to: [WIDTH + 20, e[1]] });
 }
 
 /** Camino de una tropa entre dos limítrofes; `jump` indica que sale por un borde y entra por el otro. */

@@ -4,14 +4,13 @@ La versión ampliada del [juego de guerra](https://github.com/calli97/boardgame-
 para [Boardgames-host](https://github.com/calli97/Boardgames-host). Se instala
 desde el panel del admin con `calli97/boardgame-JDG2` y convive con el primero.
 
-> **El mapa es provisorio.** La lista de los 72 países y sus límites no salen
-> del tablero original: están armados según la geografía y los ejemplos del
-> manual. Se cambian en `src/logic/map.ts` y `src/client/grid.ts`.
-
 ## Reglas (tal como están implementadas)
 
 - **Jugadores:** 2 a 6. Gana quien cumple su objetivo secreto u ocupa 45 países.
-- **Mapa:** 72 países en 7 continentes. Las líneas punteadas son puentes.
+- **Mapa:** 72 países en 7 continentes, con los límites del tablero
+  (`src/logic/map.ts`). Las líneas punteadas son puentes. Dan la vuelta al
+  mundo Alaska con Chukchi y Kamchatka, California con Tonga y Chile con
+  Australia.
 - **Preparación:** se reparten los países con 1 ejército; empieza el dado más
   alto. Cada uno pone 8 ejércitos y después 4.
 - **Situación:** antes de cada vuelta se da vuelta una tarjeta: combate
@@ -26,6 +25,8 @@ desde el panel del admin con `calli97/boardgame-JDG2` y convive con el primero.
 
 ### Lo que el reglamento deja abierto
 
+- **Uruguay** se une por puente con Nigeria, como en el tablero; el texto del
+  manual nombra a Mauritania.
 - **Condominio:** no suma para los 45 países, los objetivos, los continentes ni
   la incorporación. Quien solo tiene un condominio sigue en juego.
 - **Pactos amplios** (por continente o mundiales): no caen porque un tercero

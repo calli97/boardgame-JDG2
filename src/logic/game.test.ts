@@ -81,7 +81,7 @@ const pass = (m: M, p: string) => {
   while (m.state.turn === p && m.state.phase !== "incorporar") m.play(p, { type: "terminar" });
 };
 
-test("el mapa: 72 países, 7 continentes, límites simétricos y los ejemplos del manual", () => {
+test("el mapa: 72 países, 7 continentes, límites simétricos y los del tablero", () => {
   assert.equal(COUNTRY_IDS.length, 72);
   const sizes: Record<ContinentId, number> = { ams: 8, amc: 6, amn: 12, eur: 16, asi: 16, afr: 8, oce: 6 };
   for (const k of CONTINENT_IDS) assert.equal(countriesOf(k).length, sizes[k]);
@@ -90,12 +90,13 @@ test("el mapa: 72 países, 7 continentes, límites simétricos y los ejemplos de
       assert.ok(COUNTRIES[b], `${a} limita con ${b}, que no existe`);
       assert.ok(COUNTRIES[b]!.borders.includes(a), `${a} limita con ${b} pero no al revés`);
     }
-  for (const pair of ["mauritania uruguay", "alaska chukchi", "chile australia", "nuevazelanda tasmania", "tasmania australia", "australia sumatra", "australia filipinas", "australia tonga",
-    "argentina brasil", "argentina uruguay", "brasil sahara", "espana portugal", "colombia nicaragua", "nicaragua elsalvador", "colombia chile", "iran ucrania", "rusia ucrania", "ucrania bielorrusia", "turquia egipto", "israel egipto"]) {
+  for (const pair of ["nigeria uruguay", "alaska chukchi", "chile australia", "nuevazelanda tasmania", "tasmania australia", "australia sumatra", "australia filipinas", "australia tonga",
+    "argentina brasil", "argentina uruguay", "brasil sahara", "espana portugal", "colombia nicaragua", "nicaragua elsalvador", "colombia chile", "iran ucrania", "rusia ucrania", "ucrania bielorrusia", "irak egipto", "israel egipto", "polonia egipto", "egipto madagascar", "alaska kamchatka", "california tonga", "bielorrusia polonia"]) {
     const [a, b] = pair.split(" ") as [string, string];
     assert.ok(COUNTRIES[a]!.borders.includes(b), pair);
   }
   assert.ok(!COUNTRIES.nuevazelanda!.borders.includes("australia") && !COUNTRIES.colombia!.borders.includes("elsalvador"));
+  assert.ok(!COUNTRIES.finlandia!.borders.includes("polonia") && !COUNTRIES.mauritania!.borders.includes("uruguay"));
   for (const id of ISLANDS) assert.ok(COUNTRIES[id], id);
 });
 
@@ -379,7 +380,7 @@ test("si se pierde el continente, vuelve la tarjeta que no se usó", () => {
 });
 
 test("pactos: lo que abarcan, y se rompen con aviso o cuando otro ocupa el país", () => {
-  const m = world({ argentina: 9, chile: 9, turquia: 9 }, { brasil: 1, bolivia: 1, egipto: 1 });
+  const m = world({ argentina: 9, chile: 9, israel: 9 }, { brasil: 1, bolivia: 1, egipto: 1 });
   m.reject("p2", { type: "proponer", to: "p1", terms: { kind: "mundial" } }, "turno");
   m.reject("p1", { type: "proponer", to: "p2", terms: { kind: "paises", from: "brasil", to: "argentina" } }, "pacto");
   agree(m, "p2", { kind: "paises", from: "argentina", to: "brasil" });
@@ -387,7 +388,7 @@ test("pactos: lo que abarcan, y se rompen con aviso o cuando otro ocupa el país
   m.play("p1", { type: "atacar", from: "argentina", to: "bolivia" });
   if (m.state.phase === "ocupar") m.play("p1", { type: "ocupar", n: 1 });
   agree(m, "p2", { kind: "fronteras", continents: ["asi", "afr"] });
-  m.reject("p1", { type: "atacar", from: "turquia", to: "egipto" }, "ataque");
+  m.reject("p1", { type: "atacar", from: "israel", to: "egipto" }, "ataque");
 
   // Romper: sigue valiendo hasta que termine el próximo turno del otro.
   m.play("p1", { type: "romper", pact: m.state.pacts[0]!.id });
@@ -419,7 +420,7 @@ test("un misil no sobrevuela un pacto: el ejemplo de Colombia y Nicaragua", () =
   agree(m, "p2", { kind: "paises", from: "colombia", to: "nicaragua" });
   for (const from of ["colombia", "chile"]) for (const to of ["elsalvador", "nicaragua"]) m.reject("p1", { type: "misil", from, to }, "misil");
   m.play("p1", { type: "misil", from: "mexico", to: "elsalvador" });
-  assert.equal(m.state.armies.elsalvador, 6);
+  assert.equal(m.state.armies.elsalvador, 7); // a dos fronteras
 });
 
 test("zona internacional: desde el tercer canje, queda con 1 y hay multa si no se toma", () => {
@@ -545,12 +546,12 @@ test("sin pactos especiales no hay zonas ni ataques de a dos", () => {
 
 test("eliminar: hereda las tarjetas, gana si era su objetivo, y a otro le pasa a 45 países", () => {
   const setup = (goal: string) => {
-    const m = world({ sumatra: 10 }, { malasia: 1 });
+    const m = world({ sumatra: 10 }, { india: 1 });
     patch(m, (s) => {
       s.hands.p2 = [{ id: "chile", used: true }];
       s.goals[goal] = [{ kind: "destruir", player: "p2" }];
     });
-    conquer(m, "p1", "sumatra", "malasia");
+    conquer(m, "p1", "sumatra", "india");
     return m;
   };
   const won = setup("p1");
@@ -569,9 +570,9 @@ test("eliminar: hereda las tarjetas, gana si era su objetivo, y a otro le pasa a
 });
 
 test("45 países ganan en medio del turno; un condominio no cuenta", () => {
-  const ids = COUNTRY_IDS.filter((id) => !["sumatra", "malasia", "angola", "corea"].includes(id)).slice(0, 43);
-  const m = battle({ ...Object.fromEntries(ids.map((id) => [id, 1])), sumatra: 10 }, { malasia: 1, angola: 1 });
-  conquer(m, "p1", "sumatra", "malasia");
+  const ids = COUNTRY_IDS.filter((id) => !["sumatra", "india", "angola", "corea"].includes(id)).slice(0, 43);
+  const m = battle({ ...Object.fromEntries(ids.map((id) => [id, 1])), sumatra: 10 }, { india: 1, angola: 1 });
+  conquer(m, "p1", "sumatra", "india");
   assert.equal(m.state.winBy, "comun");
   m.reject("p1", { type: "terminar" }, "terminado");
 });
