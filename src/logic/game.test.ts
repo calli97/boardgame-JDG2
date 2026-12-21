@@ -1,0 +1,640 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { makePlayers, playRandom, TestMatch } from "@boardgames/testing";
+import { botMove } from "./bot.ts";
+import { continentCard, isSet, situationDeck, symbolOf, tradeValue, type Symbol } from "./cards.ts";
+import game, { compareDice, initialArmies, type Move } from "./game.ts";
+import { COUNTRIES, COUNTRY_IDS, CONTINENTS, CONTINENT_IDS, countriesOf, ISLANDS, type ContinentId } from "./map.ts";
+import { COLORS, goalParts, isDone, objectiveCards, occupyText, type Goal } from "./objectives.ts";
+import type { Offer } from "./pacts.ts";
+import { attackDice, defenseDice, income, isBlocked, ownedBy, type State, type View } from "./state.ts";
+
+type M = TestMatch<State, Move, View>;
+
+const match = (players = 3, options = {}, seed = "s"): M => new TestMatch(game, { players: makePlayers(players, COLORS), seed, options });
+function patch(m: M, f: (s: State) => void) {
+  const s = m.state;
+  f(s);
+  m.setState(s);
+}
+type Army = Record<string, number>;
+/**
+ * Partida de 4 en la vuelta 2, con p1 atacando. Cada uno tiene los países
+ * indicados y p4 el resto, con 1 ejército. Nadie cumple su objetivo solo.
+ */
+function battle(p1: Army, p2: Army = { angola: 1 }, p3: Army = { corea: 1 }): M {
+  const m = match(4);
+  patch(m, (s) => {
+    for (const id of COUNTRY_IDS) {
+      s.owner[id] = "p4";
+      s.armies[id] = 1;
+    }
+    [p1, p2, p3].forEach((army, i) => {
+      for (const id of Object.keys(army)) {
+        s.owner[id] = "p" + (i + 1);
+        s.armies[id] = army[id]!;
+      }
+    });
+    // p4 pasaría de 45: que no gane solo por estar de relleno.
+    Object.assign(s, { phase: "atacar", lap: 2, turn: "p1", starter: "p1", free: 0, situation: "clasico" });
+    for (const p of s.order) s.goals[p] = [{ kind: "ocupar", id: "o4" }];
+  });
+  return m;
+}
+/** Como battle, pero el relleno se reparte para que nadie llegue a 45. */
+function world(p1: Army, p2: Army, p3: Army = { corea: 1 }): M {
+  const m = battle(p1, p2, p3);
+  const used = [p1, p2, p3].flatMap(Object.keys);
+  patch(m, (s) => {
+    const free = COUNTRY_IDS.filter((id) => !used.includes(id));
+    free.filter((id) => !["ams", "oce"].includes(COUNTRIES[id]!.continent)).forEach((id, i) => { if (i % 2) s.owner[id] = "p3"; });
+  });
+  return m;
+}
+/** Repite el ataque, reponiendo los ejércitos, hasta que el defensor se queda sin nadie. */
+function conquer(m: M, player: string, from: string, to: string, left = 10, target?: string) {
+  for (let i = 0; i < 300; i++) {
+    patch(m, (s) => {
+      if (s.owner[from] === player) s.armies[from] = left;
+      else s.condo[from]!.armies = left;
+      if (!target || s.owner[to] === target) s.armies[to] = 1;
+      else s.condo[to]!.armies = 1;
+    });
+    m.play(player, target ? { type: "atacar", from, to, target } : { type: "atacar", from, to });
+    const e = m.state.events[0]!;
+    if (e.type === "ataque" && e.conquered) return;
+  }
+  throw new Error("no conquistó");
+}
+/** p1 propone y el otro acepta. */
+function agree(m: M, to: string, terms: Offer) {
+  m.play("p1", { type: "proponer", to, terms });
+  m.play(to, { type: "responder", id: m.state.proposals.at(-1)!.id, accept: true });
+}
+const pass = (m: M, p: string) => {
+  if (m.state.phase === "incorporar") {
+    const s = m.state;
+    const puts: Army = { [ownedBy(s, p)[0]!]: s.free };
+    for (const k of CONTINENT_IDS) if (s.bonus[k]) puts[countriesOf(k)[0]!] = (puts[countriesOf(k)[0]!] ?? 0) + s.bonus[k]!;
+    m.play(p, { type: "colocar", puts });
+  }
+  while (m.state.turn === p && m.state.phase !== "incorporar") m.play(p, { type: "terminar" });
+};
+
+test("el mapa: 72 países, 7 continentes, límites simétricos y los ejemplos del manual", () => {
+  assert.equal(COUNTRY_IDS.length, 72);
+  const sizes: Record<ContinentId, number> = { ams: 8, amc: 6, amn: 12, eur: 16, asi: 16, afr: 8, oce: 6 };
+  for (const k of CONTINENT_IDS) assert.equal(countriesOf(k).length, sizes[k]);
+  for (const a of COUNTRY_IDS)
+    for (const b of COUNTRIES[a]!.borders) {
+      assert.ok(COUNTRIES[b], `${a} limita con ${b}, que no existe`);
+      assert.ok(COUNTRIES[b]!.borders.includes(a), `${a} limita con ${b} pero no al revés`);
+    }
+  for (const pair of ["mauritania uruguay", "alaska chukchi", "chile australia", "nuevazelanda tasmania", "tasmania australia", "australia sumatra", "australia filipinas", "australia tonga",
+    "argentina brasil", "argentina uruguay", "brasil sahara", "espana portugal", "colombia nicaragua", "nicaragua elsalvador", "colombia chile", "iran ucrania", "rusia ucrania", "ucrania bielorrusia", "turquia egipto", "israel egipto"]) {
+    const [a, b] = pair.split(" ") as [string, string];
+    assert.ok(COUNTRIES[a]!.borders.includes(b), pair);
+  }
+  assert.ok(!COUNTRIES.nuevazelanda!.borders.includes("australia") && !COUNTRIES.colombia!.borders.includes("elsalvador"));
+  for (const id of ISLANDS) assert.ok(COUNTRIES[id], id);
+});
+
+test("mazos: 72 tarjetas con sus figuras y 50 de situación", () => {
+  const n = (s: Symbol) => COUNTRY_IDS.filter((id) => symbolOf(id) === s).length;
+  assert.deepEqual((["avion", "tanque", "granada", "barco", "soldado", "super"] as const).map(n), [14, 14, 14, 14, 10, 6]);
+  const deck = situationDeck(COLORS);
+  assert.equal(deck.length, 50);
+  assert.equal(deck.filter((c) => c === "clasico").length, 20);
+  assert.equal(deck.filter((c) => c.startsWith("descanso-")).length, 6);
+});
+
+test("canjes: valores y combinaciones con comodines, supertarjetas y continentes", () => {
+  assert.deepEqual([1, 2, 3, 4, 5].map(tradeValue), [6, 10, 15, 20, 25]);
+  const of = (s: Symbol, i = 0) => COUNTRY_IDS.filter((id) => symbolOf(id) === s)[i]!;
+  const c = continentCard;
+  assert.ok(isSet([of("avion"), of("avion", 1), of("avion", 2)]));
+  assert.ok(isSet([of("avion"), of("granada"), of("barco")]));
+  assert.ok(isSet([of("avion"), of("soldado"), of("barco")]));
+  assert.ok(isSet([of("avion"), of("avion", 1), of("soldado")]));
+  assert.ok(!isSet([of("avion"), of("avion", 1), of("barco")]));
+  assert.ok(!isSet([of("avion"), of("barco")]));
+  assert.ok(isSet([of("super")]) && isSet([c("asi")]) && isSet([c("eur")]) && isSet([c("amn")]));
+  assert.ok(!isSet([of("super"), of("avion"), of("barco")]));
+  assert.ok(isSet([c("ams"), of("barco")]) && isSet([c("afr"), of("granada")]) && isSet([c("ams"), c("oce")]));
+  assert.ok(!isSet([c("ams"), of("avion")]) && !isSet([c("ams"), c("afr")]) && !isSet([c("ams"), of("barco"), of("granada")]));
+  assert.ok(isSet([c("amc"), c("oce"), of("avion")]));
+});
+
+test("dados: ejemplos del manual, superioridad, viento y nieve", () => {
+  assert.deepEqual(compareDice([6, 5, 1], [6, 4, 2]), { attackLoss: 2, defenseLoss: 1 });
+  assert.deepEqual(compareDice([5, 5, 4, 2], [4, 5, 2].sort((a, b) => b - a)), { attackLoss: 1, defenseLoss: 2 });
+  // Con dados de más, nadie pierde más ejércitos de los que tiene en juego.
+  assert.deepEqual(compareDice([1, 1], [6, 6], 1, 2), { attackLoss: 1, defenseLoss: 0 });
+  assert.deepEqual([1, 2, 3, 4, 9].map((n) => attackDice(n, 1)), [0, 1, 2, 3, 3]);
+  assert.deepEqual([attackDice(6, 3), attackDice(5, 3), attackDice(20, 2)], [4, 3, 3]);
+  assert.deepEqual([1, 2, 3, 4, 20].map((n) => attackDice(n, 1, "viento")), [0, 2, 3, 4, 4]);
+  assert.equal(attackDice(20, 5, "viento"), 4);
+  assert.deepEqual([1, 2, 3, 8].map((n) => defenseDice(n)), [1, 2, 3, 3]);
+  assert.deepEqual([1, 2, 3, 8].map((n) => defenseDice(n, "nieve")), [2, 3, 4, 4]);
+});
+
+test("preparación: 8 y 4 por turnos (18 de a 2), y recién ahí la primera tarjeta de situación", () => {
+  assert.deepEqual([initialArmies(2), initialArmies(3), initialArmies(6)], [[18], [8, 4], [8, 4]]);
+  const m = match(5);
+  assert.deepEqual(m.state.order.map((p) => ownedBy(m.state, p).length).sort(), [14, 14, 14, 15, 15]);
+  const first = Number(m.state.turn[1]) - 1;
+  for (const n of [8, 4])
+    for (let i = 0; i < 5; i++) {
+      const p = "p" + (((first + i) % 5) + 1);
+      const mine = ownedBy(m.state, p)[0]!;
+      const other = COUNTRY_IDS.find((id) => m.state.owner[id] !== p)!;
+      m.reject(p, { type: "colocar", puts: { [mine]: n - 1 } }, "colocar");
+      m.reject(p, { type: "colocar", puts: { [mine]: n + 1, [other]: -1 } }, "colocar");
+      m.reject(p, { type: "colocar", puts: { [other]: n } }, "colocar");
+      m.play(p, { type: "colocar", puts: { [mine]: n } });
+    }
+  const s = m.state;
+  assert.equal(s.lap, 1);
+  assert.ok(s.situation && s.events.some((e) => e.type === "situacion"));
+  assert.equal(COUNTRY_IDS.reduce((a, id) => a + s.armies[id]!, 0), 72 + 5 * 12);
+});
+
+test("en la primera vuelta se ataca sin incorporar y el que abre rota", () => {
+  const m = match(4);
+  const rng = { int: () => 1 };
+  const openers: string[] = [];
+  let lap = 0;
+  for (let i = 0; i < 400 && lap < 5; i++) {
+    const s = m.state;
+    if (s.lap > lap) {
+      lap = s.lap;
+      openers.push(s.starter);
+      patch(m, (x) => { x.situation = "clasico"; if (x.phase === "refuerzos") { x.phase = "incorporar"; x.free = 0; } });
+      if (lap === 1) patch(m, (x) => { x.phase = "atacar"; x.turn = x.starter; x.free = 0; });
+      if (lap === 1) assert.equal(m.state.phase, "atacar");
+    }
+    const p = m.state.turn;
+    m.play(p, ["inicio", "incorporar", "refuerzos"].includes(m.state.phase) ? { ...botMove(m.view(p), p, rng) } : { type: "terminar" });
+  }
+  const first = Number(openers[0]![1]) - 1;
+  assert.deepEqual(openers, [0, 1, 2, 3, 4].map((i) => "p" + (((first + i) % 4) + 1)));
+});
+
+test("incorporar: mínimo 4, mitad hacia abajo y bonus dentro del continente", () => {
+  const oce = Object.fromEntries(countriesOf("oce").map((id) => [id, 1]));
+  const m = world({ ...oce, chile: 1 }, { angola: 1 });
+  assert.deepEqual(income(m.state, "p1"), { free: 4, bonus: { oce: CONTINENTS.oce.bonus } });
+  patch(m, (s) => { for (const id of countriesOf("eur").slice(0, 12)) s.owner[id] = "p1"; });
+  assert.equal(income(m.state, "p1").free, 9); // 19 países
+  patch(m, (s) => { Object.assign(s, { phase: "incorporar", ...income(s, "p1") }); });
+  m.reject("p1", { type: "colocar", puts: { chile: 12 } }, "colocar");
+  m.reject("p1", { type: "colocar", puts: { chile: 10, tonga: 2 } }, "colocar");
+  m.play("p1", { type: "colocar", puts: { chile: 9, tonga: 3 } });
+  assert.equal(m.state.phase, "atacar");
+});
+
+test("misiles: se ponen de a 6 ejércitos y siempre queda 1", () => {
+  const m = world({ argentina: 6, chile: 1 }, { angola: 1 });
+  patch(m, (s) => { Object.assign(s, { phase: "incorporar", free: 10, bonus: {} }); });
+  m.reject("p1", { type: "colocar", puts: { argentina: 10 }, missiles: { argentina: 3 } }, "colocar");
+  m.reject("p1", { type: "colocar", puts: { argentina: 10 }, missiles: { chile: 1 } }, "colocar");
+  m.play("p1", { type: "colocar", puts: { argentina: 1, chile: 9 }, missiles: { argentina: 1, chile: 1 } });
+  const s = m.state;
+  assert.deepEqual([s.armies.argentina, s.missiles.argentina, s.armies.chile, s.missiles.chile], [1, 1, 4, 1]);
+});
+
+test("misiles: 3, 2 o 1 según la distancia, con los ejemplos del manual", () => {
+  const m = world({ nuevazelanda: 1, argentina: 1 }, { tasmania: 4, australia: 9, sumatra: 9, filipinas: 9, tonga: 9, malasia: 9 });
+  patch(m, (s) => { s.missiles.nuevazelanda = 9; s.missiles.argentina = 1; });
+  const fire = (to: string, from = "nuevazelanda") => m.play("p1", { type: "misil", from, to });
+  fire("tasmania");
+  assert.equal(m.state.armies.tasmania, 1);
+  fire("australia");
+  for (const to of ["sumatra", "filipinas", "tonga"]) fire(to);
+  assert.deepEqual(["australia", "sumatra", "filipinas", "tonga"].map((id) => m.state.armies[id]), [7, 8, 8, 8]);
+  assert.equal(m.state.missiles.nuevazelanda, 4);
+  m.reject("p1", { type: "misil", from: "nuevazelanda", to: "malasia" }, "misil");
+  // Con tantos ejércitos como destruiría, no se puede.
+  patch(m, (s) => { s.armies.tasmania = 3; });
+  m.reject("p1", { type: "misil", from: "nuevazelanda", to: "tasmania" }, "misil");
+  // Escudo: hacen falta más misiles que los del atacado.
+  patch(m, (s) => { s.missiles.australia = 1; });
+  m.reject("p1", { type: "misil", from: "argentina", to: "australia" }, "misil");
+  patch(m, (s) => { s.missiles.argentina = 2; });
+  fire("australia", "argentina");
+  assert.equal(m.state.armies.australia, 5);
+});
+
+test("conquistar: pasan de 1 a 3, y el misil capturado sirve en el mismo turno", () => {
+  const m = world({ nuevazelanda: 10 }, { tasmania: 1, australia: 9 });
+  patch(m, (s) => { s.missiles.nuevazelanda = 1; s.missiles.tasmania = 1; });
+  conquer(m, "p1", "nuevazelanda", "tasmania");
+  assert.equal(m.state.phase, "ocupar");
+  m.reject("p1", { type: "terminar" }, "fase");
+  m.reject("p1", { type: "ocupar", n: 4 }, "cantidad");
+  m.reject("p1", { type: "ocupar", n: 0 }, "cantidad");
+  const before = m.state.armies.nuevazelanda!;
+  m.play("p1", { type: "ocupar", n: 3 });
+  assert.deepEqual([m.state.armies.tasmania, m.state.armies.nuevazelanda, m.state.missiles.tasmania, m.state.missiles.nuevazelanda], [3, before - 2, 1, 1]);
+  m.play("p1", { type: "misil", from: "tasmania", to: "australia" });
+  assert.equal(m.state.armies.australia, 6);
+  // El misil se mueve recién al reagrupar.
+  m.play("p1", { type: "reagrupar", from: "nuevazelanda", to: "tasmania", n: 0, missiles: 1 });
+  assert.equal(m.state.missiles.tasmania, 1);
+  m.reject("p1", { type: "misil", from: "tasmania", to: "australia" }, "fase");
+});
+
+test("situación: fronteras abiertas y cerradas, también para los misiles", () => {
+  const m = world({ chile: 9 }, { australia: 9, argentina: 9 });
+  patch(m, (s) => { s.missiles.chile = 1; s.situation = "abiertas"; });
+  m.reject("p1", { type: "atacar", from: "chile", to: "argentina" }, "ataque");
+  m.reject("p1", { type: "misil", from: "chile", to: "argentina" }, "misil");
+  m.play("p1", { type: "atacar", from: "chile", to: "australia" });
+  patch(m, (s) => { s.situation = "cerradas"; });
+  m.reject("p1", { type: "atacar", from: "chile", to: "australia" }, "ataque");
+  m.play("p1", { type: "atacar", from: "chile", to: "argentina" });
+});
+
+test("situación: descanso, crisis y refuerzos", () => {
+  /** Termina la vuelta 2 con esa tarjeta arriba del mazo; abre p2. */
+  const next = (...cards: string[]) => {
+    const m = world({ chile: 1 }, { angola: 1, nigeria: 1 });
+    patch(m, (s) => { s.starter = "p2"; s.turn = "p1"; s.starter = "p1"; s.situations = cards; });
+    for (const p of ["p1", "p2", "p3", "p4"]) pass(m, p);
+    return m;
+  };
+  // makePlayers da los colores en orden: p1 blanco, p2 negro, p3 rojo, p4 azul.
+  const rest = next("descanso-verde", "descanso-negro");
+  assert.equal(rest.state.situation, "descanso-negro"); // verde no juega: se cambió
+  assert.equal(rest.state.turn, "p2");
+  rest.play("p2", { type: "colocar", puts: { angola: 4 } });
+  assert.equal(rest.state.turn, "p3");
+
+  const crisis = next("crisis");
+  const e = crisis.state.events.find((x) => x.type === "situacion")!;
+  assert.ok(e.type === "situacion" && e.rolls.length === 4 && e.out.length >= 1);
+  const min = Math.min(...e.rolls.map((r) => r.die));
+  assert.deepEqual(crisis.state.crisis, e.rolls.filter((r) => r.die === min).map((r) => r.player));
+
+  const extra = next("refuerzos");
+  assert.deepEqual([extra.state.phase, extra.state.turn, extra.state.free], ["refuerzos", "p2", 1]);
+  extra.play("p2", { type: "colocar", puts: { angola: 1 } });
+  assert.equal(extra.state.turn, "p3");
+  for (const p of ["p3", "p4"]) extra.play(p, { type: "colocar", puts: { [ownedBy(extra.state, p)[0]!]: extra.state.free } });
+  // p1 tiene 1 país: la mitad es 0 y se saltea.
+  assert.deepEqual([extra.state.phase, extra.state.turn], ["incorporar", "p2"]);
+});
+
+test("crisis: quien sacó el más bajo conquista pero no levanta tarjeta", () => {
+  const m = world({ chile: 9 }, { argentina: 1, angola: 1 });
+  patch(m, (s) => { s.situation = "crisis"; s.crisis = ["p1"]; });
+  conquer(m, "p1", "chile", "argentina");
+  m.play("p1", { type: "ocupar", n: 1 }).play("p1", { type: "terminar" });
+  assert.deepEqual([m.state.turn, m.state.hands.p1!.length], ["p2", 0]);
+});
+
+test("bloqueo: no recibe ejércitos hasta que se abre, y nunca si es el único país", () => {
+  const ring = Object.fromEntries(COUNTRIES.uruguay!.borders.map((id) => [id, 2]));
+  const m = world({ uruguay: 1, tonga: 1 }, { ...ring, angola: 1 });
+  assert.ok(isBlocked(m.state, "uruguay", "p1"));
+  assert.ok(!isBlocked(m.state, "tonga", "p1")); // tiene un solo limítrofe
+  patch(m, (s) => { Object.assign(s, { phase: "incorporar", free: 4 }); });
+  m.reject("p1", { type: "colocar", puts: { uruguay: 4 } }, "colocar");
+  patch(m, (s) => { s.armies.brasil = 1; });
+  assert.ok(!isBlocked(m.state, "uruguay", "p1"));
+  patch(m, (s) => { s.armies.brasil = 2; s.owner.argentina = "p4"; });
+  assert.ok(!isBlocked(m.state, "uruguay", "p1")); // dos colores
+  patch(m, (s) => { s.owner.argentina = "p2"; s.owner.tonga = "p2"; });
+  assert.ok(!isBlocked(m.state, "uruguay", "p1")); // es el único
+  m.play("p1", { type: "colocar", puts: { uruguay: 4 } });
+});
+
+test("reagrupar: a un limítrofe propio, sin cadenas, y no se ataca más", () => {
+  const m = world({ argentina: 5, brasil: 2, sahara: 1 }, { angola: 1 });
+  m.play("p1", { type: "reagrupar", from: "argentina", to: "brasil", n: 4 });
+  m.reject("p1", { type: "atacar", from: "brasil", to: "colombia" }, "fase");
+  m.reject("p1", { type: "reagrupar", from: "brasil", to: "sahara", n: 3 }, "cantidad");
+  m.play("p1", { type: "reagrupar", from: "brasil", to: "sahara", n: 2 });
+  m.reject("p1", { type: "reagrupar", from: "argentina", to: "sahara", n: 1 }, "limite");
+  m.play("p1", { type: "terminar" });
+  assert.equal(m.state.turn, "p2");
+});
+
+test("tarjetas: +3 si el país es propio, 2 conquistas desde el tercer canje y tope de 5", () => {
+  const start = (f: (s: State) => void) => {
+    const m = world({ chile: 9 }, { argentina: 1, bolivia: 1, angola: 1 });
+    patch(m, (s) => { s.deck = ["chile", ...s.deck.filter((c) => c !== "chile")]; f(s); });
+    conquer(m, "p1", "chile", "argentina");
+    m.play("p1", { type: "ocupar", n: 1 });
+    return m;
+  };
+  const m = start(() => {});
+  m.play("p1", { type: "terminar" });
+  assert.equal(m.state.phase, "tarjeta");
+  assert.deepEqual(m.view("p2").events, [{ type: "robar", player: "p1", card: null }]);
+  const before = m.state.armies.chile!;
+  m.play("p1", { type: "usar", card: "chile" });
+  assert.equal(m.state.armies.chile, before + 3);
+  assert.deepEqual([m.state.turn, m.state.hands.p1], ["p2", [{ id: "chile", used: true }]]);
+
+  const three = start((s) => { s.trades.p1 = 3; });
+  three.play("p1", { type: "terminar" });
+  assert.equal(three.state.hands.p1!.length, 0);
+  const two = start((s) => { s.trades.p1 = 3; });
+  conquer(two, "p1", "chile", "bolivia");
+  two.play("p1", { type: "ocupar", n: 1 }).play("p1", { type: "terminar" });
+  assert.equal(two.state.hands.p1!.length, 1);
+
+  const five = COUNTRY_IDS.slice(10, 15).map((id) => ({ id, used: true }));
+  const full = start((s) => { s.hands.p1 = five; });
+  full.play("p1", { type: "terminar" });
+  assert.equal(full.state.hands.p1!.length, 5);
+});
+
+test("canje: uno por vuelta, y la tarjeta de continente se usa una sola vez", () => {
+  const ams = Object.fromEntries(countriesOf("ams").map((id) => [id, 1]));
+  const m = world({ ...ams, chile: 9 }, { argentina: 1, angola: 1 });
+  conquer(m, "p1", "chile", "argentina");
+  m.play("p1", { type: "ocupar", n: 1 }).play("p1", { type: "terminar" });
+  assert.deepEqual(m.state.continents.p1, ["ams"]);
+  const ship = COUNTRY_IDS.find((id) => symbolOf(id) === "barco")!;
+  const supers = COUNTRY_IDS.find((id) => symbolOf(id) === "super")!;
+  patch(m, (s) => {
+    Object.assign(s, { phase: "incorporar", turn: "p1", free: 4, bonus: { ams: 4 } });
+    s.hands.p1 = [ship, supers].map((id) => ({ id, used: true }));
+    s.deck = s.deck.filter((c) => c !== ship && c !== supers);
+  });
+  m.reject("p1", { type: "canjear", cards: ["cont:asi"] }, "canje");
+  m.play("p1", { type: "canjear", cards: ["cont:ams", ship] });
+  assert.deepEqual([m.state.free, m.state.continents.p1, m.state.usedContinents.p1, m.state.discard], [10, [], ["ams"], [ship]]);
+  m.reject("p1", { type: "canjear", cards: [supers] }, "canje");
+});
+
+test("si se pierde el continente, vuelve la tarjeta que no se usó", () => {
+  const oce = Object.fromEntries(countriesOf("oce").map((id) => [id, 1]));
+  const m = world({ chile: 9 }, { ...oce, angola: 1 });
+  patch(m, (s) => { s.continents.p2 = ["oce"]; });
+  conquer(m, "p1", "chile", "australia");
+  assert.deepEqual(m.state.continents.p2, []);
+});
+
+test("pactos: lo que abarcan, y se rompen con aviso o cuando otro ocupa el país", () => {
+  const m = world({ argentina: 9, chile: 9, turquia: 9 }, { brasil: 1, bolivia: 1, egipto: 1 });
+  m.reject("p2", { type: "proponer", to: "p1", terms: { kind: "mundial" } }, "turno");
+  m.reject("p1", { type: "proponer", to: "p2", terms: { kind: "paises", from: "brasil", to: "argentina" } }, "pacto");
+  agree(m, "p2", { kind: "paises", from: "argentina", to: "brasil" });
+  m.reject("p1", { type: "atacar", from: "argentina", to: "brasil" }, "ataque");
+  m.play("p1", { type: "atacar", from: "argentina", to: "bolivia" });
+  if (m.state.phase === "ocupar") m.play("p1", { type: "ocupar", n: 1 });
+  agree(m, "p2", { kind: "fronteras", continents: ["asi", "afr"] });
+  m.reject("p1", { type: "atacar", from: "turquia", to: "egipto" }, "ataque");
+
+  // Romper: sigue valiendo hasta que termine el próximo turno del otro.
+  m.play("p1", { type: "romper", pact: m.state.pacts[0]!.id });
+  m.reject("p1", { type: "atacar", from: "argentina", to: "brasil" }, "ataque");
+  pass(m, "p1");
+  assert.equal(m.state.pacts.length, 2);
+  pass(m, "p2");
+  assert.deepEqual(m.state.pacts.map((x) => x.kind), ["fronteras"]);
+
+  // Un tercero ocupa uno de los países.
+  const other = world({ argentina: 9 }, { brasil: 9 }, { uruguay: 9 });
+  agree(other, "p2", { kind: "paises", from: "argentina", to: "brasil" });
+  patch(other, (s) => { s.turn = "p3"; });
+  conquer(other, "p3", "uruguay", "brasil");
+  assert.equal(other.state.pacts.length, 0);
+});
+
+test("pacto en un continente: el país que se conquista ahí también entra", () => {
+  const m = world({ argentina: 9 }, { brasil: 1, angola: 1 });
+  agree(m, "p2", { kind: "continente", continent: "ams" });
+  conquer(m, "p1", "argentina", "uruguay");
+  m.play("p1", { type: "ocupar", n: 3 });
+  m.reject("p1", { type: "atacar", from: "uruguay", to: "brasil" }, "ataque");
+});
+
+test("un misil no sobrevuela un pacto: el ejemplo de Colombia y Nicaragua", () => {
+  const m = world({ colombia: 1, chile: 1, mexico: 1 }, { nicaragua: 9, elsalvador: 9 });
+  patch(m, (s) => { s.missiles.colombia = s.missiles.chile = s.missiles.mexico = 1; });
+  agree(m, "p2", { kind: "paises", from: "colombia", to: "nicaragua" });
+  for (const from of ["colombia", "chile"]) for (const to of ["elsalvador", "nicaragua"]) m.reject("p1", { type: "misil", from, to }, "misil");
+  m.play("p1", { type: "misil", from: "mexico", to: "elsalvador" });
+  assert.equal(m.state.armies.elsalvador, 6);
+});
+
+test("zona internacional: desde el tercer canje, queda con 1 y hay multa si no se toma", () => {
+  const make = () => {
+    const m = world({ nuevazelanda: 9 }, { australia: 9, tasmania: 1, angola: 1 });
+    m.reject("p1", { type: "proponer", to: "p2", terms: { kind: "zona", country: "tasmania" } }, "pacto");
+    patch(m, (s) => { s.trades.p1 = s.trades.p2 = 3; s.hands.p1 = [{ id: "cuba", used: true }]; s.deck = s.deck.filter((c) => c !== "cuba"); });
+    agree(m, "p2", { kind: "zona", country: "tasmania" });
+    return m;
+  };
+  const lazy = make();
+  lazy.play("p1", { type: "terminar" });
+  assert.equal(lazy.state.hands.p1!.length, 0);
+  assert.deepEqual(lazy.status().phase === "playing" && lazy.active(), ["p2"]);
+  lazy.play("p2", { type: "responder", id: lazy.state.proposals[0]!.id, accept: false });
+  assert.equal(lazy.state.pacts.length, 0);
+
+  const ok = make();
+  conquer(ok, "p1", "nuevazelanda", "tasmania");
+  assert.equal(ok.state.phase, "atacar"); // pasa 1 solo, sin preguntar
+  ok.reject("p1", { type: "reagrupar", from: "nuevazelanda", to: "tasmania", n: 1 }, "zona");
+  ok.play("p1", { type: "terminar" });
+  assert.deepEqual([ok.state.hands.p1!.length, ok.state.armies.tasmania], [1, 1]);
+});
+
+/** Irán (p1) y Rusia (p2) contra Ucrania (p3), como en el manual. */
+function alliance(iran = 9, rusia = 9, ucrania = 1): M {
+  const m = world({ iran, argentina: 1 }, { rusia, angola: 1 }, { ucrania, bielorrusia: 1, corea: 1 });
+  agree(m, "p2", { kind: "agresion", from: "iran", allyFrom: "rusia", target: "ucrania", leader: "p1" });
+  return m;
+}
+function assault(m: M) {
+  m.play("p1", { type: "asaltar", pact: m.state.pacts.find((x) => x.kind === "agresion")!.id });
+  for (let i = 0; i < 100 && m.state.phase === "asalto"; i++) m.play(m.state.assault!.next, { type: "tirar" });
+}
+
+test("pacto de agresión: es obligatorio, se turnan y queda en condominio", () => {
+  const m = alliance(9, 9, 6);
+  m.reject("p1", { type: "terminar" }, "pacto");
+  m.reject("p1", { type: "atacar", from: "iran", to: "ucrania" }, "ataque");
+  m.play("p1", { type: "asaltar", pact: m.state.pacts[0]!.id });
+  m.reject("p2", { type: "tirar" }, "turno");
+  m.play("p1", { type: "tirar" });
+  assert.equal(m.state.assault!.next, "p2");
+  m.reject("p1", { type: "tirar" }, "turno");
+  m.reject("p2", { type: "retirarse" }, "pacto");
+  m.play("p2", { type: "tirar" });
+  assert.equal(m.state.events[0]!.type, "ataque");
+});
+
+test("condominio: entran los dos, no da tarjeta, el aliado reagrupa y la tregua dura una vuelta", () => {
+  const m = alliance();
+  assault(m);
+  while (m.state.phase === "ocupar") m.play(m.state.pending[0]!.player, { type: "ocupar", n: 2 });
+  let s = m.state;
+  assert.ok(s.condo.ucrania && s.condo.ucrania.allied && s.condo.ucrania.peace);
+  assert.deepEqual([s.owner.ucrania, s.condo.ucrania.player].sort(), ["p1", "p2"]);
+  assert.deepEqual([s.armies.ucrania, s.condo.ucrania.armies], [2, 2]);
+  assert.ok(!ownedBy(s, "p1").includes("ucrania"));
+  m.reject("p1", { type: "atacar", from: "ucrania", to: "ucrania" }, "ataque");
+  m.reject("p1", { type: "atacar", from: "iran", to: "rusia" }, "ataque");
+  m.play("p1", { type: "reagrupar", from: "iran", to: "ucrania", n: 1 }).play("p1", { type: "terminar" });
+  s = m.state;
+  assert.deepEqual([s.phase, s.turn, s.hands.p1!.length], ["aliado", "p1", 0]);
+  m.reject("p1", { type: "terminar" }, "turno");
+  m.play("p2", { type: "reagrupar", from: "rusia", to: "ucrania", n: 1 }).play("p2", { type: "terminar" });
+  assert.equal(m.state.turn, "p2");
+  assert.ok(m.state.pacts.some((x) => x.kind === "tregua"));
+  patch(m, (x) => { x.situations = ["clasico"]; });
+  for (const p of ["p2", "p3"]) pass(m, p);
+  assert.ok(m.state.pacts.some((x) => x.kind === "tregua"));
+  pass(m, "p4");
+  // La vuelta 3 la abre p2, el que acompañó: ya puede atacar.
+  assert.deepEqual([m.state.lap, m.state.turn, m.state.pacts], [3, "p2", []]);
+});
+
+test("condominio: se pelea solo adentro y después de romper el pacto; ganarlo da tarjeta", () => {
+  const m = alliance();
+  assault(m);
+  while (m.state.phase === "ocupar") m.play(m.state.pending[0]!.player, { type: "ocupar", n: 2 });
+  m.play("p1", { type: "romper", pact: "ucrania" });
+  m.reject("p1", { type: "atacar", from: "ucrania", to: "ucrania" }, "ataque");
+  patch(m, (s) => { s.condo.ucrania!.peace = false; s.condo.ucrania!.breakBy = null; s.pacts = []; });
+  m.reject("p1", { type: "atacar", from: "iran", to: "ucrania" }, "ataque"); // solo desde adentro
+  m.reject("p1", { type: "atacar", from: "ucrania", to: "rusia" }, "ataque"); // país del aliado
+  conquer(m, "p1", "ucrania", "ucrania", 10, "p2");
+  assert.equal(m.state.condo.ucrania, undefined);
+  assert.deepEqual([m.state.owner.ucrania, m.state.won], ["p1", ["ucrania"]]);
+});
+
+test("un tercero ataca un condominio: elige a quién, y puede entrar a compartirlo", () => {
+  const make = () => {
+    const m = world({ iran: 9, argentina: 1 }, { rusia: 9, angola: 1 }, { polonia: 9, corea: 1 });
+    patch(m, (s) => {
+      s.owner.ucrania = "p1";
+      s.armies.ucrania = 3;
+      s.condo.ucrania = { player: "p2", armies: 3, missiles: 1, allied: true, peace: true, breakBy: null };
+      s.turn = "p3";
+    });
+    m.reject("p3", { type: "atacar", from: "polonia", to: "ucrania" }, "rival");
+    conquer(m, "p3", "polonia", "ucrania", 10, "p1");
+    assert.equal(m.state.owner.ucrania, "p2");
+    return m;
+  };
+  const inside = make();
+  inside.play("p3", { type: "ocupar", n: 2 });
+  assert.deepEqual(inside.state.condo.ucrania, { player: "p3", armies: 2, missiles: 0, allied: false, peace: false, breakBy: null });
+  assert.deepEqual(inside.state.won, []);
+  // Este condominio no trae pacto: se sigue atacando, y al echar al otro es todo suyo.
+  conquer(inside, "p3", "polonia", "ucrania", 10, "p2");
+  assert.deepEqual([inside.state.owner.ucrania, inside.state.missiles.ucrania, inside.state.won], ["p3", 1, ["ucrania"]]);
+
+  const outside = make();
+  outside.play("p3", { type: "ocupar", n: 0 });
+  assert.deepEqual([outside.state.owner.ucrania, outside.state.condo.ucrania], ["p2", undefined]);
+});
+
+test("sin pactos especiales no hay zonas ni ataques de a dos", () => {
+  const m = world({ iran: 9 }, { rusia: 9 }, { ucrania: 1, corea: 1 });
+  patch(m, (s) => { s.rules.special = false; });
+  m.reject("p1", { type: "proponer", to: "p2", terms: { kind: "agresion", from: "iran", allyFrom: "rusia", target: "ucrania", leader: "p1" } }, "pacto");
+});
+
+test("eliminar: hereda las tarjetas, gana si era su objetivo, y a otro le pasa a 45 países", () => {
+  const setup = (goal: string) => {
+    const m = world({ sumatra: 10 }, { malasia: 1 });
+    patch(m, (s) => {
+      s.hands.p2 = [{ id: "chile", used: true }];
+      s.goals[goal] = [{ kind: "destruir", player: "p2" }];
+    });
+    conquer(m, "p1", "sumatra", "malasia");
+    return m;
+  };
+  const won = setup("p1");
+  assert.deepEqual([won.state.winner, won.state.winBy], ["p1", "objetivo"]);
+  const st = won.status();
+  assert.ok(st.phase === "over");
+  assert.deepEqual([st.ranking[0], st.ranking.at(-1)], [["p1"], ["p2"]]);
+  assert.equal(Object.keys(won.view("p3").reveal!).length, 4);
+
+  const other = setup("p3");
+  assert.equal(other.state.winner, null);
+  assert.deepEqual([other.state.goals.p3, other.state.out], [[{ kind: "comun" }], ["p2"]]);
+  assert.deepEqual(other.state.hands.p1, [{ id: "chile", used: true }]);
+  // Al que cambió de objetivo se le avisa solo a él.
+  assert.match(other.view("p3").me!.objectives[0]!.note!, /45/);
+});
+
+test("45 países ganan en medio del turno; un condominio no cuenta", () => {
+  const ids = COUNTRY_IDS.filter((id) => !["sumatra", "malasia", "angola", "corea"].includes(id)).slice(0, 43);
+  const m = battle({ ...Object.fromEntries(ids.map((id) => [id, 1])), sumatra: 10 }, { malasia: 1, angola: 1 });
+  conquer(m, "p1", "sumatra", "malasia");
+  assert.equal(m.state.winBy, "comun");
+  m.reject("p1", { type: "terminar" }, "terminado");
+});
+
+test("objetivos de ocupación", () => {
+  const done = (id: string, own: string[], extra = 0) => isDone(goalParts({ kind: "ocupar", id }, (c) => own.includes(c), false, extra));
+  const c = countriesOf;
+  assert.ok(done("o2", [...c("eur"), ...c("ams")]) && !done("o2", [...c("eur"), ...c("ams").slice(1)]));
+  assert.ok(!done("o2", [...c("eur"), ...c("ams")], 10) && done("o2", [...c("eur"), ...c("ams"), ...c("asi").slice(0, 10)], 10));
+  const o11 = [...c("afr"), ...c("eur").slice(0, 4), ...c("asi").slice(0, 4)];
+  assert.ok(!done("o11", o11));
+  assert.ok(done("o11", [...o11, "cuba", "jamaica", "tonga", "sumatra", "filipinas"])); // Madagascar ya estaba
+  assert.equal(occupyText("o3"), "Ocupar América del Norte, Oceanía y 5 países de África.");
+  assert.deepEqual([objectiveCards(2).length, objectiveCards(3).length, objectiveCards(4).length], [11, 11, 19]);
+});
+
+test("reparto de objetivos: 2 si juegan 2, y destruir un color que no juega", () => {
+  const two = match(2);
+  for (const p of ["p1", "p2"]) assert.equal(two.view(p).me!.objectives.length, 2);
+  const right: Record<string, string> = { p1: "p4", p2: "p1", p3: "p2", p4: "p3" };
+  let gone = 0;
+  for (let i = 0; i < 60; i++) {
+    const s = match(4, {}, "o" + i).state;
+    for (const p of s.order) {
+      const card = s.objectives[p]![0]!;
+      const goal = s.goals[p]![0]! as Goal;
+      const left = s.order[(s.order.indexOf(p) + 1) % 4];
+      if (card === "izquierda") assert.deepEqual(goal, { kind: "destruir", player: left });
+      if (!card.startsWith("destruir-")) continue;
+      const target = s.order.find((x) => s.color[x] === card.slice(9));
+      if (target && target !== p) assert.deepEqual(goal, { kind: "destruir", player: target });
+      else gone += Number(goal.kind === "destruir" && goal.player === right[p]);
+    }
+  }
+  assert.ok(gone > 5);
+});
+
+for (const n of [2, 3, 4, 5, 6])
+  test(`partidas al azar de ${n}: terminan, no filtran y son repetibles`, () => {
+    for (let i = 0; i < 2; i++) {
+      const m = playRandom<State, Move, View>(game, {
+        players: makePlayers(n, COLORS), seed: `${n}-${i}`, maxMoves: 20000, options: { pactosEspeciales: i === 0 },
+        choose: (v, p, _s, rng) => botMove(v, p, rng),
+        after: (x) => {
+          const s = x.state;
+          const cards = s.deck.concat(s.discard, ...s.order.map((p) => s.hands[p]!.map((c) => c.id)));
+          assert.equal(new Set(cards).size, 72);
+          assert.equal(cards.length, 72);
+          assert.equal(s.situations.length + s.usedSituations.length, 50);
+          for (const id of COUNTRY_IDS) {
+            assert.ok(s.armies[id]! >= 1 && s.missiles[id]! >= 0 && !s.out.includes(s.owner[id]!), id);
+            const c = s.condo[id];
+            if (c) assert.ok(c.armies >= 1 && c.missiles >= 0 && c.player !== s.owner[id] && !s.out.includes(c.player), id);
+          }
+          if (x.seq % 25 === 0 && s.phase !== "fin")
+            for (const viewer of [...s.order, null]) {
+              const v = x.view(viewer);
+              assert.deepEqual(v.me?.hand, viewer ? s.hands[viewer] : undefined);
+              for (const secret of ["deck", "discard", "situations", "hands", "goals", "objectives", "killer", "drawn"]) assert.ok(!(secret in v), secret);
+              assert.equal(v.reveal, null);
+            }
+        },
+      });
+      if (i === 0) m.checkDeterministic(game);
+    }
+  });

@@ -1,0 +1,32 @@
+{
+  "id": "juego-de-guerra-2",
+  "name": "Juego de guerra 2",
+  "version": "0.1.0",
+  "hostApi": "1",
+  "players": {
+    "min": 2,
+    "max": 6
+  },
+  "logic": "logic.js",
+  "client": "client/index.html",
+  "description": "La versión ampliada: 72 países, misiles, tarjetas de situación, bloqueos, pactos y países en condominio.",
+  "authors": [
+    "calli97"
+  ],
+  "colors": [
+    "blanco",
+    "negro",
+    "rojo",
+    "azul",
+    "amarillo",
+    "verde"
+  ],
+  "options": [
+    {
+      "id": "pactosEspeciales",
+      "label": "Zona internacional, ataques de a dos y condominios",
+      "type": "bool",
+      "default": true
+    }
+  ]
+}

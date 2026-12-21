@@ -1,0 +1,74 @@
+# Juego de guerra 2 para BoardGames
+
+La versión ampliada del [juego de guerra](https://github.com/calli97/boardgame-JDG),
+para [Boardgames-host](https://github.com/calli97/Boardgames-host). Se instala
+desde el panel del admin con `calli97/boardgame-JDG2` y convive con el primero.
+
+> **El mapa es provisorio.** La lista de los 72 países y sus límites no salen
+> del tablero original: están armados según la geografía y los ejemplos del
+> manual. Se cambian en `src/logic/map.ts` y `src/client/grid.ts`.
+
+## Reglas (tal como están implementadas)
+
+- **Jugadores:** 2 a 6. Gana quien cumple su objetivo secreto u ocupa 45 países.
+- **Mapa:** 72 países en 7 continentes. Las líneas punteadas son puentes.
+- **Preparación:** se reparten los países con 1 ejército; empieza el dado más
+  alto. Cada uno pone 8 ejércitos y después 4.
+- **Situación:** antes de cada vuelta se da vuelta una tarjeta: combate
+  clásico, nieve, viento a favor, crisis, refuerzos extras, fronteras abiertas,
+  fronteras cerradas o descanso de un color.
+- **Turno:** incorporar, atacar, reagrupar y levantar tarjeta.
+- **Dados:** hasta 3 por lado, 4 con nieve o viento. Nunca hay más dados que
+  los que permiten los ejércitos en juego. El empate es del defensor.
+- **Misiles:** cada uno cuesta 6 ejércitos, llega hasta 3 fronteras y destruye
+  menos cuanto más lejos cae. Nunca deja un país vacío.
+- **Bloqueos, tarjetas de continente, canjes y pactos:** según el reglamento.
+
+### Lo que el reglamento deja abierto
+
+- **Condominio:** no suma para los 45 países, los objetivos, los continentes ni
+  la incorporación. Quien solo tiene un condominio sigue en juego.
+- **Pactos amplios** (por continente o mundiales): no caen porque un tercero
+  tome un país, sino cuando una de las partes se queda sin países ahí. Los
+  pactos entre dos países sí caen.
+- **Pactos:** se proponen y se rompen en el turno propio y se responden en
+  cualquier momento. La propuesta vence al volver el turno de quien la hizo.
+- **Ataque de a dos:** una tirada cada uno. Si el aliado no tiene ejércitos
+  para pasar, no comparte el país.
+- **Tarjetas:** se levantan solas. Con 5 de país sin canjear no se levanta otra.
+- **Incorporación:** al menos 4 ejércitos.
+- **Objetivos:** hay 19, los que lista el manual, aunque dice traer 20. De a 2
+  o 3 se juega solo con los 11 de ocupación, y de a 3 se piden 10 países más.
+- **Símbolos:** el reglamento no dice cuál lleva cada país; están repartidos
+  parejo.
+- **"Vale todo" o "Fair play":** se acuerda en la mesa, el juego no lo controla.
+
+### Opciones de la sala
+
+| Opción | Por defecto |
+|---|---|
+| Pactos especiales (zona internacional, ataque de a dos y condominios) | sí |
+
+Cada jugador ve solo sus tarjetas y su objetivo; de los demás, cuántas tienen.
+
+## Animaciones
+
+Los dados, los misiles, la tarjeta de situación, las tropas que caen y las que marchan,
+levantar, mostrar y canjear tarjetas, y el festejo del final. Qué se anima
+sale de los sucesos de la última jugada (`src/client/effects.ts`). Con "reducir
+movimiento" en el sistema no se anima.
+
+El mapa se dibuja a partir de `src/client/grid.ts`, donde cada letra es un país.
+Los tests controlan que solo se toquen los que limitan.
+
+## Desarrollo
+
+```bash
+npm install
+npm run dev      # host de prueba: cambiá de jugador arriba
+npm test
+npm run build    # dist/ + chequeo de logic.js
+```
+
+Publicar: subir `version` en `boardgame.json` y `package.json` y pushear el tag
+`vX.Y.Z`; la Action arma el zip y crea el release.
