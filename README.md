@@ -77,6 +77,25 @@ en el sistema no se anima, pero los dados se tiran igual con el botón.
 El mapa se dibuja a partir de `src/client/grid.ts`, donde cada letra es un país.
 Los tests controlan que solo se toquen los que limitan.
 
+## Sonido
+
+Al lado del mapa hay dos botones: uno apaga la música y otro los efectos. Todo
+arranca con el primer toque, porque el navegador no deja sonar nada antes. Lo
+que se apaga vuelve a estar prendido al recargar: el juego corre sin acceso al
+almacenamiento del navegador. Con "reducir movimiento" no hay animaciones, así
+que solo suenan la música y las tropas que se colocan.
+
+Qué suena en cada paso está en `src/client/sound/cues.ts`. Las dos piezas de
+música y los efectos son originales y se generan con los scripts de
+`scripts/sonidos/`. Los instrumentos salen de FluidR3 GM, de Frank
+Wen (licencia MIT).
+
+```bash
+sudo apt install fluidsynth fluid-soundfont-gm ffmpeg && pip install numpy
+python3 scripts/sonidos/musica.py src/client/sound/musica
+python3 scripts/sonidos/efectos.py src/client/sound/efectos
+```
+
 ## Desarrollo
 
 ```bash
