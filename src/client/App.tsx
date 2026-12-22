@@ -143,8 +143,7 @@ function Game({ g, v }: { g: ReturnType<typeof useAnimatedGame<View, Move, Effec
             )}
           </div>
           <section className="controls" aria-live="polite">
-            <Requests g={g} v={v} />
-            <Controls g={g} v={v} sel={sel} set={set} />
+            {step?.type === "victoria" ? <p className="hint">Terminó la partida: ganó {nameOf(step.player)}.</p> : <><Requests g={g} v={v} /><Controls g={g} v={v} sel={sel} set={set} /></>}
             {g.lastError && <p className="error">{g.lastError.message}</p>}
           </section>
         </div>
