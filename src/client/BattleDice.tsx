@@ -19,7 +19,7 @@ export function CupHand({ sleeve }: { sleeve: string }) {
   return (
     <g strokeLinejoin="round" strokeLinecap="round">
       <path d="M52 -22 L104 -26 L104 34 L52 28 Z" fill={SKIN} stroke={SKIN_LINE} strokeWidth={2.5} />
-      <path d="M96 -36 L420 -56 L420 66 L96 44 Q90 4 96 -36 Z" fill={sleeve} stroke="#0006" strokeWidth={2.5} />
+      <path d="M96 -36 L900 -86 L900 98 L96 44 Q90 4 96 -36 Z" fill={sleeve} stroke="#0006" strokeWidth={2.5} />
       <path d="M96 -36 Q90 4 96 44 L112 45 Q106 4 112 -37 Z" fill="#fff" stroke="#0004" strokeWidth={2} />
       <path d="M66 -30 Q20 -44 6 -20 L8 40 Q40 52 66 34 Z" fill={SKIN} stroke={SKIN_LINE} strokeWidth={2.5} />
       <path d="M-46 -62 L-34 58 Q0 70 34 58 L46 -62 Z" fill="#8a4b2a" stroke="#4b2614" strokeWidth={3} />
@@ -126,13 +126,14 @@ export function BattleDice({ event: e, attacker, defender, from, to, colorOf, on
       transition={{ duration: DURATION, times: [0, 0.05, 0.95, 1] }} onAnimationComplete={onEnd}
     >
       <svg viewBox="-300 0 600 340" role="img" aria-label={`${attacker} atacó ${to} desde ${from}: ${e.attack.join(", ")} contra ${e.defense.join(", ")}`}>
+        <g transform="scale(-1 1)"><Side dice={e.attack} other={e.defense} sleeve={PLAYER_COLORS[colorOf(e.player)]!} kind="ataque" /></g>
+        <Side dice={e.defense} other={e.attack} sleeve={PLAYER_COLORS[colorOf(e.defender)]!} kind="defensa" />
+        {/* Encima de las manos, que al volcar el vaso pasan por ahí. */}
         <text className="scene-title" x={-285} y={26}>{from}</text>
         <text className="scene-sub" x={-285} y={45}>{attacker}</text>
         <text className="scene-title" x={285} y={26} textAnchor="end">{to}</text>
         <text className="scene-sub" x={285} y={45} textAnchor="end">{defender}</text>
         <text className="scene-vs" y={32} textAnchor="middle">⚔</text>
-        <g transform="scale(-1 1)"><Side dice={e.attack} other={e.defense} sleeve={PLAYER_COLORS[colorOf(e.player)]!} kind="ataque" /></g>
-        <Side dice={e.defense} other={e.attack} sleeve={PLAYER_COLORS[colorOf(e.defender)]!} kind="defensa" />
         <m.g {...verdict}>
           <text className="scene-title" x={-285} y={322}>{losses(e.attackLoss)}</text>
           <text className="scene-title" x={285} y={322} textAnchor="end">{e.eliminated ? "¡eliminado!" : e.conquered ? (e.enters ? "¡país conquistado!" : "¡afuera!") : losses(e.defenseLoss)}</text>

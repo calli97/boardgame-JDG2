@@ -110,7 +110,8 @@ function Game({ g, v }: { g: ReturnType<typeof useAnimatedGame<View, Move, Effec
         {v.order.map((p) => (
           <li key={p} className={(v.turn === p && v.phase !== "fin" ? "turn" : "") + (v.out.includes(p) ? " out" : "")}>
             <span className="dot" style={{ background: PLAYER_COLORS[colorOf(p)] }} />
-            <span className="who">{nameOf(p)}{p === me ? " (vos)" : ""}</span>
+            <span className="who">{nameOf(p)}</span>
+            {p === me && <span className="me">vos</span>}
             <span className="small" title="países · tarjetas · canjes">{v.out.includes(p) ? "eliminado" : `${ownedBy(v, p).length} países · ${v.cardCount[p]} tarj. · ${v.trades[p]} canjes`}</span>
           </li>
         ))}
