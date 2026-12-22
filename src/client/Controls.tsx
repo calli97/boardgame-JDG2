@@ -1,7 +1,7 @@
 // El panel de abajo: qué puede hacer el que juega en cada fase.
 import type { UseAnimatedGame } from "@boardgames/react";
 import { CONTINENTS, CONTINENT_IDS, COUNTRIES } from "../logic/map.ts";
-import { acting, cardError, conquests, conquestsNeeded, drawStatus, dueAssault, placementError, type Move } from "../logic/game.ts";
+import { acting, cardError, conquests, conquestsNeeded, drawStatus, dueAssault, placedSoFar, toPlace, type Move } from "../logic/game.ts";
 import { attackError, missileDamage, missileError, missileReach } from "../logic/pacts.ts";
 import {
   armiesAt, attackDice, CARD_BONUS, defenseDice, enemiesAt, HAND_LIMIT, isResting, kindOf, MISSILE_COST, missilesAt, movable, movableMissiles, openCountries, presentIn, type View,
@@ -15,9 +15,6 @@ const missilesText = (n: number) => (n === 1 ? "1 misil" : `${n} misiles`);
 export interface Selection {
   from: string | null;
   to: string | null;
-  puts: Record<string, number>;
-  /** Misiles por armar, por país. */
-  build: Record<string, number>;
   /** Ejércitos por toque al colocar. */
   step: number;
   /** Cuántos mover (null = el máximo) y cuántos misiles. */
@@ -26,16 +23,7 @@ export interface Selection {
   /** Apuntando con un misil. */
   aiming: boolean;
 }
-export const EMPTY: Selection = { from: null, to: null, puts: {}, build: {}, step: 1, n: null, missiles: 0, aiming: false };
-
-export const totalOf = (v: View): number => CONTINENT_IDS.reduce((a, k) => a + (v.bonus[k] ?? 0), v.free);
-export const placedOf = (puts: Record<string, number>): number => Object.values(puts).reduce((a, b) => a + b, 0);
-/** Suma o resta en un registro, sin dejar ceros. */
-export function bump(r: Record<string, number>, id: string, by: number): Record<string, number> {
-  const next = { ...r, [id]: (r[id] ?? 0) + by };
-  if (next[id]! <= 0) delete next[id];
-  return next;
-}
+export const EMPTY: Selection = { from: null, to: null, step: 1, n: null, missiles: 0, aiming: false };
 
 /** A quién se puede atacar en ese país (o con un misil). */
 export const targetsAt = (v: View, me: string, from: string, to: string, missile: boolean): string[] =>
@@ -59,12 +47,16 @@ interface Props {
   set: (s: Partial<Selection>) => void;
 }
 
-const WAITING: Partial<Record<View["phase"], string>> = { ocupar: "decide cuántos ejércitos pasan", asalto: "tira en el ataque de a dos", aliado: "reagrupa hacia el condominio" };
+const WAITING: Partial<Record<View["phase"], string>> = { ocupar: "decide cuántos ejércitos pasan", situacion: "da vuelta la tarjeta de situación", aliado: "reagrupa hacia el condominio" };
 
 export function Controls({ g, v, sel, set }: Props) {
   const send = (move: Move) => g.sendMove(move);
   if (v.phase === "fin") return <p className="hint">Terminó la partida: ganó {g.nameOf(v.winner!)}.</p>;
+  // Mientras se ve la tirada, el pedido ya está cumplido.
+  if (g.animation && (v.phase === "dados" || v.phase === "situacion")) return null;
+  if (v.phase === "dados") return <Dice g={g} v={v} />;
   const now = acting(v);
+  if (now !== g.me && (v.phase === "inicio" || v.phase === "refuerzos" || v.phase === "incorporar")) return <Placing g={g} v={v} />;
   if (now !== g.me) return <p>{WAITING[v.phase] ? <><b>{g.nameOf(now)}</b> {WAITING[v.phase]}</> : <>Juega <b>{g.nameOf(now)}</b></>}{g.me ? "" : " · estás mirando"}</p>;
   const me = now;
 
@@ -121,21 +113,8 @@ export function Controls({ g, v, sel, set }: Props) {
       );
     }
 
-    case "asalto": {
-      const a = v.assault!;
-      const from = me === a.leader ? a.from : a.allyFrom;
-      const q = v.owner[a.target]!;
-      return (
-        <>
-          <p className="hint">Ataque de a dos a {name(a.target)}, con {g.nameOf(me === a.leader ? a.ally : a.leader)}: te toca tirar.</p>
-          <div className="row">
-            <button className="attack" disabled={g.busy} onClick={() => send({ type: "tirar" })}>⚔ Atacar desde {name(from)}</button>
-            <span className="small">{attackDice(armiesAt(v, from, me), v.armies[a.target]!, kindOf(v))} contra {defenseDice(armiesAt(v, a.target, q), kindOf(v))} dados</span>
-            {a.optional && <button className="soft" disabled={g.busy} onClick={() => send({ type: "retirarse" })}>Dejar de atacar</button>}
-          </div>
-        </>
-      );
-    }
+    case "situacion":
+      return <p className="hint">Empieza la vuelta {v.lap}: te toca dar vuelta la tarjeta de situación.</p>;
 
     case "tarjeta": {
       const { drawn, hand } = v.me!;
@@ -153,47 +132,71 @@ export function Controls({ g, v, sel, set }: Props) {
   }
 }
 
+/** Hay dados por tirar: el botón está en la mesa, arriba del mapa. */
+function Dice({ g, v }: Pick<Props, "g" | "v">) {
+  const { waiting, kind } = v.roll!;
+  const mine = g.me !== null && waiting.includes(g.me);
+  const a = v.assault;
+  return (
+    <>
+      <p className={mine ? "hint" : ""}>
+        {mine ? "Te toca tirar los dados." : `Falta que tire${waiting.length > 1 ? "n" : ""}: ${waiting.map(g.nameOf).join(", ")}.`}
+        {kind === "crisis" && " El más bajo no levanta tarjeta en esta vuelta."}
+      </p>
+      {a && a.optional && a.next === g.me && waiting.length === 2 && <div className="row"><button className="soft" disabled={g.busy} onClick={() => g.sendMove({ type: "retirarse" })}>Dejar de atacar</button></div>}
+    </>
+  );
+}
+
+/** Otro está colocando: cuántos le quedan y cuál fue el último. */
+function Placing({ g, v }: Pick<Props, "g" | "v">) {
+  const last = v.events.find((e) => e.type === "colocar" || e.type === "armar");
+  const did = !last ? "" : last.type === "armar" ? (last.n > 0 ? `armó un misil en ${name(last.country)}` : `desarmó un misil en ${name(last.country)}`) : last.n > 0 ? `puso ${last.n} en ${name(last.country)}` : `sacó ${-last.n} de ${name(last.country)}`;
+  return (
+    <>
+      <p><b>{g.nameOf(v.turn)}</b> está poniendo ejércitos: le quedan {toPlace(v) - placedSoFar(v)} de {toPlace(v)}{g.me ? "" : " · estás mirando"}</p>
+      {did && <p className="small">Recién {did}.</p>}
+    </>
+  );
+}
+
 function Placement({ g, v, me, sel, set }: Props & { me: string }) {
-  const total = totalOf(v);
-  const placed = placedOf(sel.puts);
-  const error = placementError(v, me, sel.puts, sel.build);
-  const left = (id: string) => armiesAt(v, id, me) + (sel.puts[id] ?? 0) - MISSILE_COST * (sel.build[id] ?? 0);
-  const canBuild = presentIn(v, me).filter((id) => left(id) > MISSILE_COST);
-  const trading = v.phase === "incorporar" && !v.traded;
+  const total = toPlace(v);
+  const left = total - placedSoFar(v);
+  const placed = Object.keys(v.placed);
+  const built = Object.keys(v.built);
+  const canBuild = presentIn(v, me).filter((id) => armiesAt(v, id, me) > MISSILE_COST);
+  const waiting = g.animation !== null;
+  const put = (country: string, n: number) => g.sendMove({ type: "colocar", country, n });
   return (
     <>
       <p className="hint">
         {v.phase === "refuerzos" ? "Refuerzos extras: " : ""}
-        {total ? `Tocá tus países para poner ${armies(total)} · quedan ${total - placed}` : openCountries(v, me).length ? "No tenés ejércitos para poner." : "Todos tus países están cerrados: no podés poner ejércitos."}
+        {!total ? (openCountries(v, me).length ? "No tenés ejércitos para poner." : "Todos tus países están cerrados: no podés poner ejércitos.")
+          : left ? `Tocá tus países para poner ${armies(total)} · quedan ${left}` : "Pusiste todos. Si está bien, tocá Listo."}
       </p>
       {CONTINENT_IDS.filter((k) => v.bonus[k]).map((k) => <p key={k} className="small">{v.bonus[k]} van en {CONTINENTS[k].name}, por tener el continente completo.</p>)}
-      {trading && v.me!.hand.length >= HAND_LIMIT && <p className="small">Tenés {v.me!.hand.length} tarjetas: si no canjeás, no levantás otra.</p>}
+      {v.phase === "incorporar" && !v.traded && v.me!.hand.length >= HAND_LIMIT && <p className="small">Tenés {v.me!.hand.length} tarjetas: si no canjeás, no levantás otra.</p>}
       {isResting(v, me) && v.phase === "incorporar" && <p className="small">Estás en descanso: después de poner los ejércitos termina tu turno.</p>}
-      {(placed > 0 || Object.keys(sel.build).length > 0) && (
+      {placed.length + built.length > 0 && (
         <div className="chips">
-          {Object.keys(sel.puts).map((id) => (
-            <button key={id} className="chip" aria-label={`sacar uno de ${name(id)}`} onClick={() => set({ puts: bump(sel.puts, id, -1) })}>{name(id)} +{sel.puts[id]} ✕</button>
-          ))}
-          {Object.keys(sel.build).map((id) => (
-            <button key={"m" + id} className="chip missile" aria-label={`sacar un misil de ${name(id)}`} onClick={() => set({ build: bump(sel.build, id, -1) })}>🚀 {name(id)} ×{sel.build[id]} ✕</button>
-          ))}
+          {placed.map((id) => <button key={id} className="chip" disabled={waiting} aria-label={`sacar uno de ${name(id)}`} onClick={() => put(id, -1)}>{name(id)} +{v.placed[id]} ✕</button>)}
+          {built.map((id) => <button key={"m" + id} className="chip missile" disabled={waiting} aria-label={`desarmar un misil de ${name(id)}`} onClick={() => g.sendMove({ type: "armar", country: id, n: -1 })}>🚀 {name(id)} ×{v.built[id]} ✕</button>)}
         </div>
       )}
       <div className="row">
-        <button disabled={g.busy || !!error} onClick={() => g.sendMove({ type: "colocar", puts: sel.puts, missiles: sel.build })}>Confirmar</button>
-        <button className="soft" aria-pressed={sel.step === 5} onClick={() => set({ step: sel.step === 1 ? 5 : 1 })}>De a {sel.step}</button>
-        {placed > 0 && <button className="soft" onClick={() => set({ puts: {}, build: {} })}>Borrar</button>}
+        <button disabled={g.busy || left > 0} onClick={() => g.sendMove({ type: "listo" })}>Listo</button>
+        {total > 0 && <button className="soft" aria-pressed={sel.step === 5} onClick={() => set({ step: sel.step === 1 ? 5 : 1 })}>De a {sel.step}</button>}
         {canBuild.length > 0 && (
           <label className="small">
             Armar un misil (cuesta {MISSILE_COST}){" "}
-            <select value="" onChange={(e) => e.target.value && set({ build: bump(sel.build, e.target.value, 1) })}>
+            <select value="" disabled={g.busy} onChange={(e) => e.target.value && g.sendMove({ type: "armar", country: e.target.value, n: 1 })}>
               <option value="">elegí el país</option>
-              {canBuild.map((id) => <option key={id} value={id}>{name(id)} ({left(id)})</option>)}
+              {canBuild.map((id) => <option key={id} value={id}>{name(id)} ({armiesAt(v, id, me)})</option>)}
             </select>
           </label>
         )}
       </div>
-      {placed === total && error && <p className="error">{error}</p>}
     </>
   );
 }

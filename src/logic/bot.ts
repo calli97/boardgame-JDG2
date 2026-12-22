@@ -2,7 +2,7 @@
 // mirando solo su vista, como un jugador de verdad.
 import type { Random } from "@boardgames/logic";
 import { continentCard, findSet } from "./cards.ts";
-import { cardError, dueAssault, type Move } from "./game.ts";
+import { cardError, dueAssault, placedSoFar, toPlace, type Move } from "./game.ts";
 import { CONTINENT_IDS, continentOf, COUNTRIES } from "./map.ts";
 import { attackError, missileError, missileReach, offerError, type Offer } from "./pacts.ts";
 import { armiesAt, enemiesAt, isAlive, isAt, MISSILE_COST, missilesAt, movable, openCountries, presentIn, soleOwner, type View } from "./state.ts";
@@ -27,17 +27,20 @@ export function botMove(v: View, me: string, rng: Pick<Random, "int">): Move {
       const open = openCountries(v, me);
       const set = v.phase === "incorporar" && !v.traded && open.length ? findSet(v.me!.hand.map((c) => c.id).concat(v.continents[me]!.map(continentCard))) : null;
       if (set) return { type: "canjear", cards: set };
-      const puts: Record<string, number> = {};
-      const put = (ids: string[], n: number) => {
-        if (!n) return;
+      const put = (ids: string[], n: number): Move => {
         const border = ids.filter((id) => enemies(id).length > 0);
-        const to = pick(border.length ? border : ids);
-        puts[to] = (puts[to] ?? 0) + n;
+        return { type: "colocar", country: pick(border.length ? border : ids), n };
       };
-      for (const k of CONTINENT_IDS) if (v.bonus[k]) put(open.filter((id) => continentOf(id) === k), v.bonus[k]!);
-      put(open, v.free);
-      const rich = mine.filter((id) => armiesAt(v, id, me) + (puts[id] ?? 0) > MISSILE_COST + 3);
-      return { type: "colocar", puts, missiles: rich.length && rng.int(4) === 0 ? { [pick(rich)]: 1 } : {} };
+      for (const k of CONTINENT_IDS) {
+        const here = open.filter((id) => continentOf(id) === k);
+        const owed = (v.bonus[k] ?? 0) - here.reduce((a, id) => a + (v.placed[id] ?? 0), 0);
+        if (owed > 0) return put(here, owed);
+      }
+      const left = toPlace(v) - placedSoFar(v);
+      if (left) return put(open, left);
+      const rich = mine.filter((id) => armiesAt(v, id, me) > MISSILE_COST + 3);
+      if (rich.length && !Object.keys(v.built).length && rng.int(4) === 0) return { type: "armar", country: pick(rich), n: 1 };
+      return { type: "listo" };
     }
     case "atacar": {
       const due = dueAssault(v, me);
@@ -57,8 +60,10 @@ export function botMove(v: View, me: string, rng: Pick<Random, "int">): Move {
     }
     case "ocupar":
       return { type: "ocupar", n: v.pending[0]!.max };
-    case "asalto":
-      return { type: "tirar" };
+    case "situacion":
+      return { type: "darVuelta" };
+    case "dados":
+      return v.roll!.waiting.includes(me) ? { type: "tirar" } : { type: "tirar", player: v.roll!.waiting[0]! };
     case "aliado":
     case "reagrupar": {
       const zone = (id: string) => v.pacts.some((x) => x.kind === "zona" && x.country === id);

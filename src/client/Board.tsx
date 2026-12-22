@@ -29,7 +29,7 @@ export interface BoardProps {
   can: ReadonlySet<string>;
   from: string | null;
   to: string | null;
-  /** Ejércitos marcados para poner, todavía sin confirmar. */
+  /** Ejércitos que se pusieron en este turno: llevan una marca. */
   puts: Record<string, number>;
   /** Países bloqueados y zonas internacionales: llevan una marca. */
   blocked: ReadonlySet<string>;

@@ -16,12 +16,13 @@ export const CARD_BONUS = 3;
 export const HAND_LIMIT = 5;
 
 export type Phase =
+  | "dados" // hay dados por tirar: ver `roll`
   | "inicio" // colocación inicial
+  | "situacion" // empieza la vuelta: quien la abre da vuelta la tarjeta
   | "refuerzos" // tarjeta de refuerzos extras: uno por vez, antes de los ataques
   | "incorporar"
   | "atacar"
   | "ocupar" // conquistó: elige cuántos ejércitos pasan
-  | "asalto" // ataque de a dos (pacto de agresión), una tirada cada uno
   | "reagrupar"
   | "tarjeta" // fin del turno: premio por países propios
   | "aliado" // el aliado reagrupa hacia el país en condominio
@@ -68,10 +69,33 @@ export interface Assault {
   optional: boolean;
 }
 
+/** Una tirada en curso: cada uno tira los suyos cuando quiere. */
+export interface Roll {
+  /** Para ver quién empieza, por la tarjeta de crisis o en un ataque. */
+  kind: "inicio" | "crisis" | "ataque";
+  /** Cuántos dados tira cada uno. */
+  count: Record<PlayerID, number>;
+  /** Los que todavía no tiraron. */
+  waiting: PlayerID[];
+  /** Lo que ya salió, de mayor a menor. */
+  dice: Record<PlayerID, number[]>;
+  attack: { player: PlayerID; defender: PlayerID; from: string; to: string } | null;
+}
+
 /** Lo que pasó en la última jugada, en orden. La UI lo anima. */
 export type GameEvent =
-  | { type: "colocar"; player: PlayerID; puts: Record<string, number>; missiles: Record<string, number> }
-  | { type: "situacion"; card: string; rolls: { player: PlayerID; die: number }[]; out: PlayerID[] }
+  /** Puso ejércitos en un país o, con `n` negativo, los sacó. */
+  | { type: "colocar"; player: PlayerID; country: string; n: number }
+  | { type: "armar"; player: PlayerID; country: string; n: number }
+  | { type: "situacion"; card: string }
+  /** `ally`: es un ataque de a dos. */
+  | { type: "anuncio"; player: PlayerID; ally: PlayerID | null; defender: PlayerID; from: string; to: string }
+  /** Alguien tiró sus dados. `by`: quién los tiró, si no fue el dueño. */
+  | { type: "tirada"; player: PlayerID; by: PlayerID; dice: number[]; roll: Roll }
+  /** Empate al ver quién empieza: vuelven a tirar esos. */
+  | { type: "desempate"; players: PlayerID[] }
+  | { type: "empieza"; player: PlayerID }
+  | { type: "crisis"; out: PlayerID[] }
   | {
       type: "ataque"; player: PlayerID; defender: PlayerID; from: string; to: string;
       /** Dados ordenados de mayor a menor. */
@@ -87,7 +111,8 @@ export type GameEvent =
   /** `card` es null para los demás: solo la ve quien la robó. */
   | { type: "robar"; player: PlayerID; card: string | null }
   | { type: "usar"; player: PlayerID; card: string }
-  | { type: "canje"; player: PlayerID; cards: string[]; armies: number };
+  | { type: "canje"; player: PlayerID; cards: string[]; armies: number }
+  | { type: "pacto"; a: PlayerID; b: PlayerID; text: string; broken: boolean };
 
 export interface Rules {
   /** Zona internacional, pactos de agresión y condominios. */
@@ -113,6 +138,10 @@ export interface Table {
   /** Ejércitos por poner en este turno: libres y atados a un continente. */
   free: number;
   bonus: Partial<Record<ContinentId, number>>;
+  /** Lo que ya puso en este turno, y los misiles que armó: hasta que dice "listo" lo puede sacar. */
+  placed: Record<string, number>;
+  built: Record<string, number>;
+  roll: Roll | null;
   /** Conquistas de este turno: propias y con un aliado. */
   won: string[];
   wonAllied: string[];

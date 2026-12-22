@@ -1,9 +1,7 @@
-// Animaciones con tarjetas: levantar del mazo, mostrar para sumar 3, canjear, y la de situación.
+// Animaciones con tarjetas: levantar del mazo, mostrar para sumar 3 y canjear.
 import * as m from "motion/react-m";
 import { CARD_BONUS, type GameEvent } from "../logic/state.ts";
-import { LooseDie } from "./BattleDice.tsx";
 import { CardBack, CardFace, cardName } from "./Card.tsx";
-import { SituationCard } from "./Situation.tsx";
 
 type Of<T extends GameEvent["type"]> = Extract<GameEvent, { type: T }>;
 
@@ -62,27 +60,3 @@ export function TradeCards({ event, name, onEnd }: { event: Of<"canje">; name: s
   );
 }
 
-/** Se da vuelta la tarjeta de situación; si es una crisis, además tiran todos. */
-export function SituationScene({ event, nameOf, onEnd }: { event: Of<"situacion">; nameOf: (p: string) => string; onEnd: () => void }) {
-  const duration = event.rolls.length ? 4 : 2.4;
-  return (
-    <m.div className="scene cards-scene" initial={{ opacity: 0 }} animate={{ opacity: [0, 1, 1, 0] }} transition={{ duration, times: [0, 0.08, 0.93, 1] }} onAnimationComplete={onEnd}>
-      <m.div className="situation-big" initial={{ rotateY: 180, scale: 0.7 }} animate={{ rotateY: 0, scale: 1 }} transition={{ duration: 0.6, ease: "easeOut" }}>
-        <SituationCard card={event.card} />
-      </m.div>
-      {event.rolls.length > 0 && (
-        <>
-          <div className="starter">
-            {event.rolls.map((r) => (
-              <div key={r.player}>
-                <div className="starter-dice"><LooseDie roll={r.die} marked={event.out.includes(r.player)} /></div>
-                <span>{nameOf(r.player)}</span>
-              </div>
-            ))}
-          </div>
-          <m.p className="scene-head" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.7 }}>Sin tarjeta: {event.out.map(nameOf).join(", ")}</m.p>
-        </>
-      )}
-    </m.div>
-  );
-}
