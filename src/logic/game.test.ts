@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makePlayers, playRandom, TestMatch } from "@boardgames/testing";
+import { createRandom, makePlayers, playRandom, TestMatch } from "@boardgames/testing";
 import { botMove } from "./bot.ts";
 import { continentCard, isSet, situationDeck, symbolOf, tradeValue, type Symbol } from "./cards.ts";
 import game, { compareDice, initialArmies, type Move } from "./game.ts";
+import type { Logic } from "./host.ts";
 import { COUNTRIES, COUNTRY_IDS, CONTINENTS, CONTINENT_IDS, countriesOf, ISLANDS, type ContinentId } from "./map.ts";
 import { COLORS, goalParts, isDone, objectiveCards, occupyText, type Goal } from "./objectives.ts";
 import type { Offer } from "./pacts.ts";
@@ -28,6 +29,21 @@ function put(m: M, p: string, puts: Army, missiles: Army = {}) {
   for (const id of Object.keys(missiles)) for (let i = 0; i < missiles[id]!; i++) m.play(p, { type: "armar", country: id, n: 1 });
   m.play(p, { type: "listo" });
 }
+/** El admin (que juega de `player`, o mira con null) hace algo, como lo pasa el host 0.4.3. */
+function admin(m: M, fn: "move" | "remove", player: string | null, move?: Move) {
+  const ctx = { players: m.players, options: m.options, admin: true, random: createRandom(`${m.seq}-${JSON.stringify(m.state.log)}`) };
+  const rules = game as Logic<State, Move, View>;
+  const r = fn === "remove" ? rules.remove(m.state, player!, ctx) : rules.move(m.state, player as string, move!, ctx);
+  if (r.ok) {
+    // Como el host: el estado viaja en JSON, y nadie que salió puede tener que jugar.
+    m.setState(JSON.parse(JSON.stringify(r.state)));
+    assert.ok(m.active().every((p) => !m.state.out.includes(p)), `le toca a uno que salió: ${m.active()} (${m.state.phase})`);
+    assert.ok(m.isOver() || m.active().length > 0);
+  }
+  return r;
+}
+const remove = (m: M, p: string) => assert.ok(admin(m, "remove", p).ok);
+
 /**
  * Partida de 4 en la vuelta 2, con p1 atacando. Cada uno tiene los países
  * indicados y p4 el resto, con 1 ejército. Nadie cumple su objetivo solo.
@@ -408,7 +424,7 @@ test("ataque: cada uno tira sus dados, en cualquier orden, y nadie tira por otro
   assert.equal(m.state.armies.argentina! + m.state.armies.brasil!, 18);
   const mine = m.state.roll!.dice.p2;
   // El que ya tiró y el que no juega el ataque no pueden tirar por el que falta.
-  for (const p of ["p2", "p3"]) m.reject(p, { type: "tirar", player: "p1" } as Move, "dados");
+  for (const p of ["p2", "p3"]) m.reject(p, { type: "tirar", player: "p1" }, "admin");
   assert.deepEqual(m.active(), ["p1"]);
   m.play("p1", { type: "tirar" });
   const s = m.state;
@@ -811,5 +827,223 @@ for (const n of [2, 3, 4, 5, 6])
         },
       });
       if (i === 0) m.checkDeterministic(game);
+    }
+  });
+
+test("el admin tira por otro, y nadie más", () => {
+  const m = world({ argentina: 9 }, { angola: 1 });
+  patch(m, (s) => { s.owner.brasil = "p2"; s.armies.brasil = 9; });
+  assert.ok(!(m.status() as { adminMoves?: boolean }).adminMoves);
+  m.play("p1", { type: "atacar", from: "argentina", to: "brasil" });
+  assert.ok((m.status() as { adminMoves?: boolean }).adminMoves);
+  const code = (r: ReturnType<typeof admin>) => (r.ok ? "ok" : r.error.code);
+  // Si es parte del ataque, primero los suyos; y no puede tirar por quien no tira.
+  assert.equal(code(admin(m, "move", "p1", { type: "tirar", player: "p2" })), "dados");
+  assert.equal(code(admin(m, "move", "p3", { type: "tirar", player: "p4" })), "dados");
+  assert.equal(code(admin(m, "move", null, { type: "tirar" })), "turno");
+  assert.equal(code(admin(m, "move", null, { type: "terminar" })), "turno");
+  // El admin puede no jugar.
+  assert.equal(code(admin(m, "move", null, { type: "tirar", player: "p1" })), "ok");
+  assert.ok(m.state.log.includes("El admin tiró los dados de {p1}"));
+  assert.deepEqual(m.active(), ["p2"]);
+  assert.equal(code(admin(m, "move", "p1", { type: "tirar", player: "p2" })), "ok");
+  assert.equal(m.state.phase, "atacar");
+  assert.equal(m.view("p1").admin, false);
+});
+
+test("sacar a un jugador: sus países quedan, sus pactos se caen y se defiende solo", () => {
+  const m = world({ argentina: 9 }, { brasil: 9, angola: 1 });
+  patch(m, (s) => {
+    s.hands.p2 = [{ id: s.deck.shift()!, used: false }];
+    s.goals.p3 = [{ kind: "destruir", player: "p2" }];
+    s.pacts = [{ id: 1, a: "p2", b: "p3", kind: "mundial", breakBy: null }, { id: 2, a: "p1", b: "p3", kind: "continente", continent: "asi", breakBy: null }];
+    s.proposals = [{ id: 3, kind: "pacto", from: "p1", to: "p2", terms: { kind: "mundial" } }];
+    s.condo.corea = { player: "p2", armies: 2, missiles: 1, allied: true, peace: true, breakBy: "p3" };
+    s.owner.japon = s.owner.china = "p1";
+    delete s.gone; // guardada con una versión anterior
+  });
+  const [owner, cards] = [m.state.owner, m.state.deck.length];
+  remove(m, "p2");
+  const s = m.state;
+  assert.deepEqual([s.owner, s.hands.p2, s.deck.length, s.goals.p3, s.pacts.map((x) => x.id).filter((id) => id === 1), s.proposals], [owner, [], cards + 1, [{ kind: "comun" }], [], []]);
+  assert.deepEqual(s.condo.corea, { player: "p2", armies: 2, missiles: 1, allied: false, peace: false, breakBy: null });
+  assert.deepEqual([s.phase, s.turn, s.gone], ["atacar", "p1", ["p2"]]);
+  m.reject("p1", { type: "proponer", to: "p2", terms: { kind: "mundial" } }, "rival");
+  // Sus dados salen junto con los del atacante.
+  m.play("p1", { type: "atacar", from: "argentina", to: "brasil" });
+  assert.deepEqual(m.active(), ["p1"]);
+  assert.ok(!admin(m, "move", null, { type: "tirar", player: "p2" }).ok);
+  m.play("p1", { type: "tirar" });
+  assert.deepEqual(m.state.events.map((e) => e.type), ["tirada", "tirada", "ataque"]);
+  // Perder el último país no lo elimina otra vez.
+  patch(m, (s) => { s.owner.angola = "p3"; delete s.condo.corea; });
+  conquer(m, "p1", "argentina", "brasil");
+  assert.deepEqual([m.state.out, m.state.killer.p2], [["p2"], undefined]);
+});
+
+test("sacar a uno en medio de un ataque", () => {
+  const start = () => world({ argentina: 9 }, { brasil: 9 }).play("p1", { type: "atacar", from: "argentina", to: "brasil" });
+  // El que ataca: se cancela y pasa el turno.
+  let m = start();
+  m.play("p2", { type: "tirar" });
+  remove(m, "p1");
+  assert.deepEqual([m.state.phase, m.state.turn, m.state.roll, m.state.armies.argentina, m.state.armies.brasil], ["atacar", "p2", null, 9, 9]);
+  // El que defiende: tira solo cuando ya tiró el otro.
+  m = start();
+  remove(m, "p2");
+  assert.deepEqual([m.state.phase, m.active()], ["dados", ["p1"]]);
+  m = start().play("p1", { type: "tirar" });
+  remove(m, "p2");
+  assert.equal(m.state.phase, "atacar");
+  assert.equal(m.state.events.at(-1)!.type, "ataque");
+  // Uno que no tiene nada que ver.
+  m = start();
+  remove(m, "p3");
+  assert.deepEqual(m.active(), ["p1", "p2"]);
+});
+
+test("sacar a uno en un ataque de a dos", () => {
+  const start = () => {
+    const m = world({ argentina: 5 }, { bolivia: 5 }, { corea: 1 });
+    patch(m, (s) => {
+      s.armies.brasil = 9;
+      s.pacts = [{ id: 1, a: "p1", b: "p2", kind: "agresion", from: "argentina", allyFrom: "bolivia", target: "brasil", leader: "p1", breakBy: null }];
+    });
+    return m.play("p1", { type: "asaltar", pact: 1 });
+  };
+  // El aliado: el que lidera sigue con su turno.
+  let m = start();
+  remove(m, "p2");
+  assert.deepEqual([m.state.phase, m.state.turn, m.state.assault, m.state.roll, m.state.pacts], ["atacar", "p1", null, null, []]);
+  // El que lidera: pasa el turno.
+  m = start();
+  remove(m, "p1");
+  assert.deepEqual([m.state.phase, m.state.turn, m.state.assault, m.state.roll], ["atacar", "p2", null, null]);
+  // El atacado: se sigue contra sus ejércitos.
+  m = start();
+  remove(m, "p4");
+  assert.deepEqual([m.state.phase, m.active(), m.state.assault!.target], ["dados", ["p1"], "brasil"]);
+  m.play("p1", { type: "tirar" });
+  assert.ok(m.state.events.some((e) => e.type === "ataque"));
+});
+
+test("sacar a uno que elegía cuántos pasan o reagrupaba hacia el condominio", () => {
+  const shared = (phase: State["phase"], turn: string) => {
+    const m = world({ argentina: 5, brasil: 1 }, { bolivia: 5 });
+    patch(m, (s) => {
+      s.condo.brasil = { player: "p2", armies: 1, missiles: 0, allied: true, peace: true, breakBy: null };
+      s.allies = [{ player: "p2", country: "brasil" }];
+      s.turn = turn;
+      s.phase = phase;
+      if (phase === "ocupar") s.pending = [{ player: "p1", from: "argentina", to: "brasil", min: 1, max: 2, loot: 0 }, { player: "p2", from: "bolivia", to: "brasil", min: 1, max: 2, loot: 0 }];
+    });
+    return m;
+  };
+  // El aliado: sigue eligiendo el del turno, y después no hay reagrupamiento del aliado.
+  let m = shared("ocupar", "p1");
+  remove(m, "p2");
+  assert.deepEqual([m.active(), m.state.pending.length, m.state.allies], [["p1"], 1, []]);
+  m.play("p1", { type: "ocupar", n: 2 });
+  m.play("p1", { type: "terminar" });
+  assert.equal(m.state.turn, "p3");
+  // El del turno: el aliado todavía reagrupa, y después pasa.
+  m = shared("ocupar", "p1");
+  remove(m, "p1");
+  assert.deepEqual([m.state.phase, m.active(), m.state.pending], ["aliado", ["p2"], []]);
+  m.play("p2", { type: "terminar" });
+  assert.deepEqual([m.state.phase, m.state.turn], ["atacar", "p2"]);
+  m = shared("aliado", "p1");
+  remove(m, "p2");
+  assert.deepEqual([m.state.phase, m.state.turn], ["atacar", "p3"]);
+  m = shared("aliado", "p1");
+  remove(m, "p1");
+  assert.deepEqual([m.state.phase, m.active()], ["aliado", ["p2"]]);
+
+  // Entrar al condominio de otro es a elección: los misiles quedan para el que ya estaba.
+  m = world({ argentina: 5 }, { brasil: 1 });
+  patch(m, (s) => { s.phase = "ocupar"; s.pending = [{ player: "p1", from: "argentina", to: "brasil", min: 0, max: 3, loot: 2 }]; });
+  remove(m, "p1");
+  assert.deepEqual([m.state.missiles.brasil, m.state.phase, m.state.turn], [2, "atacar", "p2"]);
+});
+
+test("sacar a uno en la preparación y en cada etapa de la vuelta", () => {
+  // Quién empieza: ya habían tirado los demás.
+  let m = match(3);
+  patch(m, (s) => { s.roll = { kind: "inicio", count: { p1: 1, p2: 1, p3: 1 }, waiting: ["p1"], dice: { p2: [3], p3: [5] }, attack: null }; });
+  remove(m, "p1");
+  assert.deepEqual([m.state.phase, m.state.turn], ["inicio", "p3"]);
+  const fill = (p: string) => put(m, p, { [ownedBy(m.state, p)[0]!]: m.state.free });
+  fill("p3");
+  fill("p2");
+  assert.deepEqual([m.state.turn, m.state.initial], ["p3", 1]);
+  // Sale el que abre, con la colocación empezada: siguen los que quedan.
+  m = match(4);
+  patch(m, (s) => Object.assign(s, { phase: "inicio", turn: "p1", starter: "p1", free: 8, roll: null }));
+  remove(m, "p1");
+  for (const p of ["p2", "p3", "p4", "p2", "p3", "p4"]) fill(p);
+  assert.deepEqual([m.state.phase, m.state.lap, m.state.turn, m.state.starter], ["situacion", 1, "p2", "p2"]);
+  remove(m, "p2");
+  assert.deepEqual([m.state.phase, m.state.turn, m.state.starter], ["situacion", "p3", "p3"]);
+
+  // Crisis: el que salió no cuenta para el más bajo, y abre el siguiente.
+  m = world({ argentina: 9 }, { angola: 1 });
+  patch(m, (s) => Object.assign(s, { phase: "dados", situation: "crisis", roll: { kind: "crisis", count: { p1: 1, p2: 1, p3: 1, p4: 1 }, waiting: ["p1"], dice: { p2: [3], p3: [5], p4: [2] }, attack: null } }));
+  remove(m, "p1");
+  assert.deepEqual([m.state.phase, m.state.turn, m.state.crisis], ["incorporar", "p2", ["p4"]]);
+
+  // Ronda de refuerzos y de incorporación.
+  m = world({ argentina: 9, peru: 1 }, { angola: 1 });
+  patch(m, (s) => Object.assign(s, { phase: "refuerzos", situation: "refuerzos", free: 1 }));
+  remove(m, "p1");
+  assert.deepEqual([m.state.phase, m.state.turn], ["refuerzos", "p3"]);
+  m = world({ argentina: 9 }, { angola: 1 });
+  patch(m, (s) => Object.assign(s, { phase: "incorporar", turn: "p4", free: 4, placed: { chile: 2 } }));
+  remove(m, "p1");
+  assert.equal(m.state.turn, "p4");
+  remove(m, "p4");
+  assert.deepEqual([m.state.phase, m.state.turn, m.state.placed], ["atacar", "p2", {}]);
+  // Vuelta guardada con la 0.3: incorporaba al empezar su turno.
+  m = world({ argentina: 9 }, { angola: 1 });
+  patch(m, (s) => { Object.assign(s, { phase: "incorporar", free: 4 }); delete s.incomeLap; });
+  remove(m, "p1");
+  assert.deepEqual([m.state.phase, m.state.turn], ["incorporar", "p2"]);
+
+  for (const phase of ["atacar", "reagrupar", "tarjeta"] as const) {
+    m = world({ argentina: 9, brasil: 1 }, { angola: 1 });
+    patch(m, (s) => Object.assign(s, { phase, won: ["brasil"] }));
+    remove(m, "p1");
+    assert.deepEqual([m.state.phase, m.state.turn, m.state.hands.p1], ["atacar", "p2", []], phase);
+  }
+});
+
+test("si queda uno solo en juego, gana", () => {
+  const m = match(2);
+  remove(m, "p2");
+  assert.deepEqual([m.state.phase, m.state.winner, m.state.winBy], ["fin", "p1", "solo"]);
+  assert.deepEqual(m.status(), { phase: "over", ranking: [["p1"], ["p2"]], label: "Quedó sin rivales" });
+  assert.ok(!admin(m, "remove", "p1").ok);
+});
+
+for (const n of [2, 3, 4, 5, 6])
+  test(`partidas al azar de ${n} sacando jugadores en cualquier momento: siguen y terminan`, () => {
+    for (let i = 0; i < 12; i++) {
+      const m: M = new TestMatch(game, { players: makePlayers(n, COLORS), seed: `sale-${n}-${i}` });
+      const rng = createRandom(`${n}/${i}`);
+      let next = rng.int([30, 200, 600][i % 3]!);
+      let moves = 0;
+      for (; !m.isOver() && moves < 20000; moves++) {
+        if (moves === next) {
+          const alive = m.state.order.filter((p) => !m.state.out.includes(p));
+          remove(m, alive[rng.int(alive.length)]!);
+          next += 1 + rng.int(300);
+          assert.ok(COUNTRY_IDS.every((id) => m.state.armies[id]! >= 1));
+          continue;
+        }
+        const p = m.active()[0]!;
+        m.play(p, botMove(m.view(p), p, rng));
+        assert.ok(m.active().every((x) => !m.state.out.includes(x)), "le toca a uno que salió");
+      }
+      assert.ok(m.isOver(), `no terminó: ${m.state.phase} ${m.state.turn}`);
+      assert.ok(!m.state.out.includes(m.state.winner!));
     }
   });

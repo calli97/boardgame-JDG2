@@ -18,7 +18,7 @@ const STAGES: Record<Stage, { icon: string; name: string }> = {
   tarjeta: { icon: "🎴", name: "Usar tarjetas" },
   aliado: { icon: "🤝", name: "Reagrupa el aliado" },
 };
-const SECONDS: Record<Notice["kind"], number> = { vuelta: 1.6, turno: 1.9, etapa: 1.2, ataque: 2.1, misil: 1.6, eliminado: 2, pacto: 2.2 };
+const SECONDS: Record<Notice["kind"], number> = { vuelta: 1.6, turno: 1.9, etapa: 1.2, ataque: 2.1, misil: 1.6, eliminado: 2, afuera: 2.2, pacto: 2.2 };
 
 interface Props {
   notice: Notice;
@@ -83,6 +83,8 @@ function Content({ n, me, nameOf, colorOf }: Omit<Props, "notice" | "onEnd"> & {
         </>
       );
     }
+    case "afuera":
+      return <><b>🚪 {nameOf(n.player)} sale de la partida</b><span>Sus países quedan en el mapa y solo se defienden</span></>;
     case "eliminado":
       return <><b>💀 {nameOf(n.player)} queda afuera</b><span>{nameOf(n.by)} le sacó su último país</span></>;
     case "pacto":

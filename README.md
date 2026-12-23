@@ -68,11 +68,22 @@ Lo que en el tablero se hace con la mano, lo hace cada jugador, y todos lo ven:
 - **Dados:** nadie tira solo. En un ataque, el atacante y el defensor tocan
   "Tirar los dados", en cualquier orden;
   también tiran todos para ver quién empieza y en una crisis. Cada
-  uno tira solo los suyos: si alguien tarda, se lo espera.
+  uno tira solo los suyos. Si alguien tarda, a los 10 segundos al admin de la
+  sala, y a nadie más, le aparece "Tirar por…"; queda anotado en las últimas
+  jugadas. Lo controla el servidor.
+- **Alguien se desconectó y no vuelve:** el admin puede sacarlo desde la barra
+  de arriba del juego. Sus países quedan en el mapa con sus ejércitos: no
+  atacan ni reciben más, pero se defienden y se pueden conquistar (sus dados se
+  tiran solos). Sus tarjetas vuelven al mazo y sus pactos se caen. Quien tenía que destruirlo pasa
+  a tener que ocupar 45 países. Si queda uno solo en juego, gana. No se puede
+  deshacer.
 - **Colocar:** cada ejército cae en el mapa al tocar el país, a la vista de
   todos. Se puede sacar hasta tocar "Listo".
 - **Situación:** quien abre la vuelta da vuelta la tarjeta. Después queda un
   cartel chico arriba del mapa; al tocarlo explica qué cambia.
+
+Tirar por otro y sacar a un jugador necesitan un host 0.4.3 o más nuevo; en uno
+anterior el juego anda igual, sin esos botones.
 
 ## Animaciones
 

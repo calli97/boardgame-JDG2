@@ -95,6 +95,8 @@ export type GameEvent =
   /** Empate al ver quién empieza: vuelven a tirar esos. */
   | { type: "desempate"; players: PlayerID[] }
   | { type: "empieza"; player: PlayerID }
+  /** El admin lo sacó de la partida. */
+  | { type: "afuera"; player: PlayerID }
   | { type: "crisis"; out: PlayerID[] }
   | {
       type: "ataque"; player: PlayerID; defender: PlayerID; from: string; to: string;
@@ -169,8 +171,11 @@ export interface Table {
   nextId: number;
   /** Eliminados, en orden. */
   out: PlayerID[];
+  /** De los que están en `out`, los que sacó el admin: sus países siguen en el mapa. Falta en partidas anteriores. */
+  gone?: PlayerID[];
   winner: PlayerID | null;
-  winBy: "objetivo" | "comun" | null;
+  /** "solo": no quedó nadie más en juego. */
+  winBy: "objetivo" | "comun" | "solo" | null;
   rules: Rules;
   events: GameEvent[];
   log: string[];
@@ -199,6 +204,8 @@ export interface ObjectiveView {
 export interface View extends Table {
   cardCount: Record<PlayerID, number>;
   deckCount: number;
+  /** Quien mira es el admin. */
+  admin: boolean;
   /** Solo para quien mira. */
   me: { hand: HandCard[]; drawn: string | null; objectives: ObjectiveView[] } | null;
   /** Objetivos de todos, al terminar la partida. */

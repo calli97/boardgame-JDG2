@@ -13,6 +13,8 @@ export type Notice =
   | { kind: "turno" | "etapa"; player: string; stage: Stage; armies: number }
   | { kind: "ataque"; event: Of<"anuncio"> }
   | { kind: "misil"; event: Of<"misil"> }
+  /** El admin lo sacó: sus países quedan en el mapa. */
+  | { kind: "afuera"; player: string }
   | { kind: "eliminado"; player: string; by: string }
   | { kind: "pacto"; event: Of<"pacto"> };
 export type Step = { map: Forces } & (
@@ -67,7 +69,8 @@ export function planEffect(prev: View, next: View): Effect | null {
   // Cómo se ve el mapa hasta acá: cada suceso le suma lo suyo.
   let now = forces(prev);
   const steps: Step[] = [];
-  let roll: Roll | null = null;
+  // Si se va el que faltaba, la ronda se cierra con los dados que ya estaban.
+  let roll: Roll | null = prev.roll;
   const notice = (n: Notice) => steps.push({ type: "cartel", notice: n, map: now });
   for (const e of next.events) {
     switch (e.type) {
@@ -84,6 +87,9 @@ export function planEffect(prev: View, next: View): Effect | null {
         break;
       case "crisis":
         steps.push({ type: "ronda", roll: roll!, why: "crisis", players: e.out, map: now });
+        break;
+      case "afuera":
+        steps.push({ type: "cartel", notice: { kind: "afuera", player: e.player }, map: now });
         break;
       case "desempate":
         steps.push({ type: "ronda", roll: roll!, why: "desempate", players: e.players, map: now });

@@ -2,7 +2,7 @@
 // vuelta su objetivo y cae papel picado.
 import { useEffect, useRef } from "react";
 import * as m from "motion/react-m";
-import type { ObjectiveView } from "../logic/state.ts";
+import type { ObjectiveView, View } from "../logic/state.ts";
 import { COMMON_GOAL } from "../logic/objectives.ts";
 import { inkOn, PLAYER_COLORS } from "./colors.ts";
 import { ObjectiveCard } from "./Objective.tsx";
@@ -52,9 +52,9 @@ function Confetti() {
   );
 }
 
-type VictoryProps = { name: string; color: string; objectives: ObjectiveView[]; common: boolean; onEnd: () => void };
+type VictoryProps = { name: string; color: string; objectives: ObjectiveView[]; by: NonNullable<View["winBy"]>; onEnd: () => void };
 
-export function Victory({ name, color, objectives, common, onEnd }: VictoryProps) {
+export function Victory({ name, color, objectives, by, onEnd }: VictoryProps) {
   // El host agrega el resultado arriba y corre el juego para abajo: volver a centrarlo.
   // Con llaves y sin devolver nada: en Chrome nuevo scrollIntoView da una promesa,
   // y si el efecto la devuelve React falla al desmontar.
@@ -66,7 +66,7 @@ export function Victory({ name, color, objectives, common, onEnd }: VictoryProps
     <m.div ref={scene} className="scene cards-scene victory" initial={{ opacity: 0 }} animate={{ opacity: [0, 1, 1, 0] }} transition={{ duration: DURATION, times: [0, 0.06, 0.94, 1] }} onAnimationComplete={onEnd}>
       <Flag color={color} />
       <m.p className="scene-head big" initial={{ scale: 0 }} animate={{ scale: [0, 1.25, 1] }} transition={{ delay: 0.7, duration: 0.5 }}>🏆 Ganó {name}</m.p>
-      <p className="scene-head">{common ? `Ocupó ${COMMON_GOAL} países` : "Cumplió su objetivo secreto"}</p>
+      <p className="scene-head">{by === "solo" ? "No quedan rivales en juego" : by === "comun" ? `Ocupó ${COMMON_GOAL} países` : "Cumplió su objetivo secreto"}</p>
       <m.div className="objective-flip" initial={{ rotateY: 180, opacity: 0 }} animate={{ rotateY: 0, opacity: 1 }} transition={{ delay: 1.3, duration: 0.7 }}>
         {objectives.map((o) => <ObjectiveCard key={o.text} o={o} />)}
       </m.div>

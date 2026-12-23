@@ -136,7 +136,8 @@ export function Controls({ g, v, sel, set }: Props) {
 
 /** Hay dados por tirar: el botón está en la mesa, arriba del mapa. */
 function Dice({ g, v }: Pick<Props, "g" | "v">) {
-  const { waiting, kind } = v.roll!;
+  const { kind } = v.roll!;
+  const waiting = v.roll!.waiting.filter((p) => !v.out.includes(p));
   const mine = g.me !== null && waiting.includes(g.me);
   const a = v.assault;
   return (
@@ -145,7 +146,7 @@ function Dice({ g, v }: Pick<Props, "g" | "v">) {
         {mine ? "Te toca tirar los dados." : `Falta que tire${waiting.length > 1 ? "n" : ""}: ${waiting.map(g.nameOf).join(", ")}.`}
         {kind === "crisis" && " El más bajo no levanta tarjeta en esta vuelta."}
       </p>
-      {a && a.optional && a.next === g.me && waiting.length === 2 && <div className="row"><button className="soft" disabled={g.busy} onClick={() => g.sendMove({ type: "retirarse" })}>Dejar de atacar</button></div>}
+      {a && a.optional && a.next === g.me && v.roll!.waiting.length === 2 && <div className="row"><button className="soft" disabled={g.busy} onClick={() => g.sendMove({ type: "retirarse" })}>Dejar de atacar</button></div>}
     </>
   );
 }

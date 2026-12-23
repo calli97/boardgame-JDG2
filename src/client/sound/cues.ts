@@ -42,6 +42,7 @@ function noticeCues(n: Extract<Step, { type: "cartel" }>["notice"], me: string |
       return [{ sound: "ataque", at: 0 }];
     case "misil":
       return [{ sound: "ataque", at: 0 }];
+    case "afuera":
     case "eliminado":
       return [{ sound: "eliminado", at: 0 }];
     case "pacto":
