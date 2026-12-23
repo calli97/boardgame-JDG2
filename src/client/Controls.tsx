@@ -49,6 +49,8 @@ interface Props {
 
 const WAITING: Partial<Record<View["phase"], string>> = { ocupar: "decide cuántos ejércitos pasan", situacion: "da vuelta la tarjeta de situación", aliado: "reagrupa hacia el condominio" };
 
+const INCOME_NOTE = "Primero incorporan todos, uno por uno. Después empiezan los ataques.";
+
 export function Controls({ g, v, sel, set }: Props) {
   const send = (move: Move) => g.sendMove(move);
   if (v.phase === "fin") return <p className="hint">Terminó la partida: ganó {g.nameOf(v.winner!)}.</p>;
@@ -156,6 +158,7 @@ function Placing({ g, v }: Pick<Props, "g" | "v">) {
     <>
       <p><b>{g.nameOf(v.turn)}</b> está poniendo ejércitos: le quedan {toPlace(v) - placedSoFar(v)} de {toPlace(v)}{g.me ? "" : " · estás mirando"}</p>
       {did && <p className="small">Recién {did}.</p>}
+      {v.phase === "incorporar" && v.incomeLap === v.lap && <p className="small">{INCOME_NOTE}</p>}
     </>
   );
 }
@@ -177,7 +180,8 @@ function Placement({ g, v, me, sel, set }: Props & { me: string }) {
       </p>
       {CONTINENT_IDS.filter((k) => v.bonus[k]).map((k) => <p key={k} className="small">{v.bonus[k]} van en {CONTINENTS[k].name}, por tener el continente completo.</p>)}
       {v.phase === "incorporar" && !v.traded && v.me!.hand.length >= HAND_LIMIT && <p className="small">Tenés {v.me!.hand.length} tarjetas: si no canjeás, no levantás otra.</p>}
-      {isResting(v, me) && v.phase === "incorporar" && <p className="small">Estás en descanso: después de poner los ejércitos termina tu turno.</p>}
+      {v.phase === "incorporar" && v.incomeLap === v.lap && <p className="small">{INCOME_NOTE}</p>}
+      {isResting(v, me) && v.phase === "incorporar" && <p className="small">Estás en descanso: ponés ejércitos, pero en esta vuelta no atacás.</p>}
       {placed.length + built.length > 0 && (
         <div className="chips">
           {placed.map((id) => <button key={id} className="chip" disabled={waiting} aria-label={`sacar uno de ${name(id)}`} onClick={() => put(id, -1)}>{name(id)} +{v.placed[id]} ✕</button>)}

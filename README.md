@@ -16,7 +16,10 @@ desde el panel del admin con `calli97/boardgame-JDG2` y convive con el primero.
 - **Situación:** antes de cada vuelta se da vuelta una tarjeta: combate
   clásico, nieve, viento a favor, crisis, refuerzos extras, fronteras abiertas,
   fronteras cerradas o descanso de un color.
-- **Turno:** incorporar, atacar, reagrupar y levantar tarjeta.
+- **Incorporación:** desde la segunda vuelta, después de la tarjeta de situación
+  incorporan todos, uno por uno, empezando por quien abre.
+- **Turno:** cuando ya incorporaron todos, cada uno ataca, reagrupa y levanta
+  tarjeta.
 - **Dados:** hasta 3 por lado, 4 con nieve o viento. Nunca hay más dados que
   los que permiten los ejércitos en juego. El empate es del defensor.
 - **Misiles:** cada uno cuesta 6 ejércitos, llega hasta 3 fronteras y destruye
@@ -37,7 +40,8 @@ desde el panel del admin con `calli97/boardgame-JDG2` y convive con el primero.
 - **Ataque de a dos:** una tirada cada uno. Si el aliado no tiene ejércitos
   para pasar, no comparte el país.
 - **Tarjetas:** se levantan solas. Con 5 de país sin canjear no se levanta otra.
-- **Incorporación:** al menos 4 ejércitos.
+- **Incorporación:** al menos 4 ejércitos. En el manual cada uno incorpora al
+  empezar su turno; acá lo hacen todos antes del primer ataque.
 - **Objetivos:** hay 19, los que lista el manual, aunque dice traer 20. De a 2
   o 3 se juega solo con los 11 de ocupación, y de a 3 se piden 10 países más.
 - **Símbolos:** el reglamento no dice cuál lleva cada país; están repartidos

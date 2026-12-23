@@ -133,6 +133,8 @@ export interface Table {
   starter: PlayerID;
   /** 0 = preparación. En la 1 no se incorpora. */
   lap: number;
+  /** Última vuelta en la que se incorpora en ronda, todos antes de atacar. Falta en partidas guardadas con la 0.3. */
+  incomeLap?: number;
   /** Colocación inicial en curso. */
   initial: number;
   /** Ejércitos por poner en este turno: libres y atados a un continente. */

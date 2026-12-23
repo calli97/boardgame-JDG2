@@ -46,7 +46,7 @@ function battle(p1: Army, p2: Army = { angola: 1 }, p3: Army = { corea: 1 }): M 
       }
     });
     // p4 pasaría de 45: que no gane solo por estar de relleno.
-    Object.assign(s, { phase: "atacar", roll: null, lap: 2, turn: "p1", starter: "p1", free: 0, situation: "clasico" });
+    Object.assign(s, { phase: "atacar", roll: null, lap: 2, incomeLap: 2, turn: "p1", starter: "p1", free: 0, situation: "clasico" });
     for (const p of s.order) s.goals[p] = [{ kind: "ocupar", id: "o4" }];
   });
   return m;
@@ -199,6 +199,42 @@ test("en la primera vuelta se ataca sin incorporar y el que abre rota", () => {
   assert.deepEqual(openers, [0, 1, 2, 3, 4].map((i) => "p" + (((first + i) % 4) + 1)));
 });
 
+/** Quién hizo qué en una vuelta entera, desde que se da vuelta la tarjeta. */
+function lapOrder(m: M): string[] {
+  const seen: string[] = [];
+  m.play(m.state.turn, { type: "darVuelta" });
+  while (m.state.situation) {
+    const { turn, phase } = m.state;
+    seen.push(`${turn} ${phase}`);
+    if (phase === "incorporar") pass(m, turn);
+    else while (m.state.situation && m.state.turn === turn) m.play(turn, { type: "terminar" });
+  }
+  return seen;
+}
+
+test("desde la segunda vuelta incorporan todos antes del primer ataque", () => {
+  const m = world({ chile: 1 }, { angola: 1 });
+  patch(m, (s) => { s.situations = ["clasico", "clasico"]; });
+  for (const p of ["p1", "p2", "p3", "p4"]) pass(m, p);
+  const round = (order: string[]) => ["incorporar", "atacar"].flatMap((x) => order.map((p) => `${p} ${x}`));
+  assert.deepEqual(lapOrder(m), round(["p2", "p3", "p4", "p1"]));
+  assert.deepEqual(lapOrder(m), round(["p3", "p4", "p1", "p2"]));
+});
+
+test("una vuelta guardada con la 0.3 termina como empezó, sin repetir turnos", () => {
+  const m = world({ chile: 1 }, { angola: 1 });
+  patch(m, (s) => {
+    delete s.incomeLap;
+    s.situations = ["clasico"];
+    Object.assign(s, { turn: "p3", phase: "incorporar", ...income(s, "p3") });
+  });
+  pass(m, "p3");
+  assert.deepEqual([m.state.phase, m.state.turn], ["incorporar", "p4"]);
+  pass(m, "p4");
+  assert.deepEqual([m.state.phase, m.state.turn, m.state.lap], ["situacion", "p2", 3]);
+  assert.deepEqual(lapOrder(m).slice(0, 5), ["p2 incorporar", "p3 incorporar", "p4 incorporar", "p1 incorporar", "p2 atacar"]);
+});
+
 test("incorporar: mínimo 4, mitad hacia abajo y bonus dentro del continente", () => {
   const oce = Object.fromEntries(countriesOf("oce").map((id) => [id, 1]));
   const m = world({ ...oce, chile: 1 }, { angola: 1 });
@@ -210,7 +246,7 @@ test("incorporar: mínimo 4, mitad hacia abajo y bonus dentro del continente", (
   m.play("p1", { type: "colocar", country: "chile", n: 9 });
   m.reject("p1", { type: "colocar", country: "chile", n: 1 }, "colocar");
   put(m, "p1", { tonga: 3 });
-  assert.equal(m.state.phase, "atacar");
+  assert.deepEqual([m.state.phase, m.state.turn], ["incorporar", "p2"]);
 });
 
 test("misiles: se ponen de a 6 ejércitos y siempre queda 1", () => {
@@ -290,8 +326,12 @@ test("situación: descanso, crisis y refuerzos", () => {
   const rest = next("descanso-verde", "descanso-negro");
   assert.equal(rest.state.situation, "descanso-negro"); // verde no juega: se cambió
   assert.equal(rest.state.turn, "p2");
-  put(rest, "p2", { angola: 4 });
-  assert.equal(rest.state.turn, "p3");
+  // p2 incorpora con los demás, pero los ataques los abre p3.
+  for (const p of ["p2", "p3", "p4", "p1"]) {
+    assert.deepEqual([rest.state.phase, rest.state.turn], ["incorporar", p]);
+    pass(rest, p);
+  }
+  assert.deepEqual([rest.state.phase, rest.state.turn], ["atacar", "p3"]);
 
   const crisis = next("crisis");
   assert.deepEqual(crisis.active(), ["p1", "p2", "p3", "p4"]);
@@ -390,7 +430,7 @@ test("colocar de a uno: se ve al momento, se puede sacar y desarmar hasta decir 
   m.play("p1", { type: "armar", country: "argentina", n: -1 }).play("p1", { type: "colocar", country: "argentina", n: -3 });
   m.reject("p1", { type: "armar", country: "argentina", n: -1 }, "colocar");
   put(m, "p1", { chile: 4 });
-  assert.deepEqual([m.state.phase, m.state.armies.argentina, m.state.armies.chile, m.state.placed], ["atacar", 5, 5, {}]);
+  assert.deepEqual([m.state.phase, m.state.armies.argentina, m.state.armies.chile, m.state.placed], ["incorporar", 5, 5, {}]);
 });
 
 test("reagrupar: a un limítrofe propio, sin cadenas, y no se ataca más", () => {
@@ -578,7 +618,11 @@ test("condominio: entran los dos, no da tarjeta, el aliado reagrupa y la tregua 
   assert.ok(m.state.pacts.some((x) => x.kind === "tregua"));
   pass(m, "p4");
   m.play("p2", { type: "darVuelta" });
-  // La vuelta 3 la abre p2, el que acompañó: ya puede atacar.
+  // La tregua sigue mientras incorporan todos. La vuelta 3 la abre p2, el que acompañó: ya puede atacar.
+  for (const p of ["p2", "p3", "p4", "p1"]) {
+    assert.ok(m.state.pacts.some((x) => x.kind === "tregua"));
+    pass(m, p);
+  }
   assert.deepEqual([m.state.lap, m.state.turn, m.state.pacts], [3, "p2", []]);
 });
 

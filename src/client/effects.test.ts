@@ -8,7 +8,7 @@ import { COLORS } from "../logic/objectives.ts";
 import { planEffect } from "./effects.ts";
 
 test("en una partida entera cada jugada con sucesos se anima, y nadie ve la tarjeta que robó otro", () => {
-  const m = new TestMatch<State, Move, View>(game, { players: makePlayers(4, COLORS), seed: "fx" });
+  const m = new TestMatch<State, Move, View>(game, { players: makePlayers(4, COLORS), seed: "fx4" });
   const seen = new Set<string>();
   for (let i = 0; i < 20000 && !m.isOver(); i++) {
     const p = m.active()[0]!;

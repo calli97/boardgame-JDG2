@@ -16,10 +16,10 @@ const DETAILS: Record<SituationKind, string> = {
   nieve: "En cada ataque el defensor suma un dado: con 3 ejércitos o más tira 4. El atacante tira los de siempre.",
   viento: "En cada ataque el atacante suma un dado, hasta 4. El defensor tira los de siempre.",
   crisis: "Al empezar la vuelta tiraron todos un dado. Quien sacó el más bajo puede atacar, pero no levanta tarjeta aunque conquiste. Si empataron, vale para todos los empatados.",
-  refuerzos: "Antes de los ataques, cada uno pone por turno la mitad de sus países en ejércitos. Después la vuelta sigue como siempre, con su incorporación.",
+  refuerzos: "Antes de los ataques, cada uno pone por turno la mitad de sus países en ejércitos. Después la vuelta sigue como siempre: incorporan todos y empiezan los ataques.",
   abiertas: "Los ataques y los misiles tienen que cruzar a otro continente. Dentro del mismo no se puede.",
   cerradas: "Los ataques y los misiles tienen que quedar en el mismo continente. No se puede cruzar a otro.",
-  descanso: "Ese ejército pone sus refuerzos y ahí termina su turno. A él sí lo pueden atacar.",
+  descanso: "Ese ejército incorpora con los demás, pero no tiene turno de ataque. A él sí lo pueden atacar.",
 };
 
 const Name = ({ card }: { card: string }) => {

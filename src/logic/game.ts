@@ -281,7 +281,7 @@ function flipSituation(s: State, random: Random) {
   log(s, `Vuelta ${s.lap}: ${SITUATIONS[kind].name}${restColor(card) ? ` para el ${restColor(card)}` : ""}`);
   if (kind === "crisis") askRoll(s, "crisis", playing);
   else if (kind === "refuerzos") reinforce(s, s.starter, random);
-  else startTurn(s, s.starter, random);
+  else openLap(s, random);
 }
 
 /** Refuerzos extras: le toca a `p`, o al que siga si no tiene nada que poner. */
@@ -293,7 +293,7 @@ function reinforce(s: State, p: PlayerID | null, random: Random) {
     s.free = openCountries(s, p).length ? Math.floor(ownedBy(s, p).length / 2) : 0;
     if (s.free) return;
   }
-  startTurn(s, s.starter, random);
+  openLap(s, random);
 }
 
 /* ---------- Dados: cada uno tira los suyos ---------- */
@@ -344,7 +344,7 @@ function throwDice(s: State, by: PlayerID, p: PlayerID, random: Random) {
     s.crisis = s.order.filter((x) => players.indexOf(x) >= 0 && value(x) === min);
     s.events.push({ type: "crisis", out: s.crisis });
     log(s, `Sin tarjeta en esta vuelta: ${s.crisis.map(at).join(", ")}`);
-    return startTurn(s, s.starter, random);
+    return openLap(s, random);
   }
   const max = Math.max(...players.map(value));
   const tied = s.order.filter((x) => players.indexOf(x) >= 0 && value(x) === max);
@@ -359,20 +359,35 @@ function throwDice(s: State, by: PlayerID, p: PlayerID, random: Random) {
   log(s, `${at(s.turn)} sacó el dado más alto y empieza`);
 }
 
+/** Ya está la situación: incorporan todos, uno por uno, y después empiezan los ataques. En la primera se ataca directo. */
+function openLap(s: State, random: Random) {
+  s.incomeLap = s.lap;
+  if (s.lap === 1) return startTurn(s, s.starter, random);
+  log(s, "Incorporan todos");
+  startIncome(s, s.starter);
+}
+
+function startIncome(s: State, p: PlayerID) {
+  cleanTurn(s);
+  s.turn = p;
+  s.phase = "incorporar";
+  const got = income(s, p);
+  s.free = got.free;
+  s.bonus = got.bonus;
+}
+
+/** En una vuelta guardada con la versión 0.3 o anterior, cada uno incorpora al empezar su turno. */
+const incomeInTurn = (s: State) => s.lap > 1 && s.incomeLap !== s.lap;
+
+/** Turno de ataque. */
 function startTurn(s: State, p: PlayerID, random: Random) {
   cleanTurn(s);
   s.turn = p;
   s.proposals = s.proposals.filter((x) => x.kind !== "pacto" || x.from !== p);
   s.pacts = s.pacts.filter((x) => !(x.kind === "tregua" && x.b === p && s.lap > x.lap));
-  if (s.lap === 1) {
-    if (isResting(s, p)) finishTurn(s, random);
-    else s.phase = "atacar";
-    return;
-  }
-  s.phase = "incorporar";
-  const got = income(s, p);
-  s.free = got.free;
-  s.bonus = got.bonus;
+  if (incomeInTurn(s)) startIncome(s, p);
+  else if (isResting(s, p)) finishTurn(s, random);
+  else s.phase = "atacar";
 }
 
 /** Termina la parte de ataques y movimientos: tarjetas y fin del turno. */
@@ -755,12 +770,18 @@ function donePlacing(s: State, p: PlayerID, random: Random) {
   s.placed = {};
   s.built = {};
   if (s.phase === "refuerzos") return reinforce(s, nextInLap(s), random);
+  const next = nextInLap(s);
   if (s.phase === "incorporar") {
-    if (isResting(s, p)) finishTurn(s, random);
-    else s.phase = "atacar";
+    if (incomeInTurn(s)) {
+      if (isResting(s, p)) finishTurn(s, random);
+      else s.phase = "atacar";
+    } else if (next) startIncome(s, next);
+    else {
+      log(s, "Empiezan los ataques");
+      startTurn(s, s.starter, random);
+    }
     return;
   }
-  const next = nextInLap(s);
   const rounds = initialArmies(s.order.length);
   if (next) {
     s.turn = next;
@@ -971,7 +992,7 @@ export default defineGame<State, Move, View>({
       return out;
     };
     const s: State = {
-      order, color, owner, armies, missiles, condo: {}, phase: "dados", turn: order[0]!, starter: order[0]!, lap: 0, initial: 0,
+      order, color, owner, armies, missiles, condo: {}, phase: "dados", turn: order[0]!, starter: order[0]!, lap: 0, incomeLap: 0, initial: 0,
       free: 0, bonus: {}, placed: {}, built: {}, roll: null, won: [], wonAllied: [], pending: [], assault: null, allies: [], arrived: {}, arrivedMissiles: {},
       trades: perPlayer(() => 0), traded: false, continents: perPlayer(() => []), usedContinents: perPlayer(() => []),
       situation: null, crisis: [], penalized: [], pacts: [], proposals: [], nextId: 1, out: [], winner: null, winBy: null,
