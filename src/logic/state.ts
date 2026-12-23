@@ -253,10 +253,14 @@ export function openCountries(s: Table, p: PlayerID): string[] {
   return presentIn(s, p).filter((id) => (s.phase === "inicio" || !isBlocked(s, id, p)) && !s.pacts.some((x) => x.kind === "zona" && x.country === id));
 }
 
-/** Ejércitos y misiles que se pueden sacar de un país en el reagrupamiento. */
+/**
+ * Ejércitos que se pueden sacar de un país en el reagrupamiento: los que tenía
+ * al empezar, menos el que queda. Los que llegan no se mueven otra vez ni
+ * reemplazan al que tiene que quedar.
+ */
 export function movable(s: Pick<Table, keyof Forces | "arrived">, id: string, p: PlayerID): number {
   const n = armiesAt(s, id, p);
-  return Math.max(0, Math.min(n - 1, n - (s.arrived[id] ?? 0)));
+  return Math.max(0, n - 1 - (s.arrived[id] ?? 0));
 }
 export const movableMissiles = (s: Pick<Table, keyof Forces | "arrivedMissiles">, id: string, p: PlayerID): number => missilesAt(s, id, p) - (s.arrivedMissiles[id] ?? 0);
 

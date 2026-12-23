@@ -426,16 +426,29 @@ function closeTurn(s: State, random: Random) {
 function finishTurn(s: State, random: Random) {
   const p = s.turn;
   checkZone(s, p, random);
-  s.arrived = {};
-  s.arrivedMissiles = {};
   nextAlly(s, random);
 }
 
-/** Turno del próximo aliado que pueda reagrupar hacia el condominio, o fin del turno. */
-function nextAlly(s: State, random: Random) {
-  s.allies = s.allies.filter((x) => isAt(s, x.country, x.player) && COUNTRIES[x.country]!.borders.some((b) => movable(s, b, x.player) > 0 || movableMissiles(s, b, x.player) > 0));
-  if (s.allies.length) s.phase = "aliado";
-  else passTurn(s, random);
+/**
+ * Turno del próximo aliado que pueda reagrupar hacia el condominio, o fin del
+ * turno. Si `last` ganó otro condominio sigue él, y lo que ya movió no se mueve otra vez.
+ */
+function nextAlly(s: State, random: Random, last: PlayerID | null = null) {
+  while (s.allies.length) {
+    const next = s.allies.filter((x) => x.player === last)[0] ?? s.allies[0]!;
+    if (next.player !== last) {
+      s.arrived = {};
+      s.arrivedMissiles = {};
+    }
+    last = next.player;
+    s.allies = [next].concat(s.allies.filter((x) => x !== next));
+    if (isAt(s, next.country, last) && COUNTRIES[next.country]!.borders.some((b) => movable(s, b, last!) > 0 || movableMissiles(s, b, last!) > 0)) {
+      s.phase = "aliado";
+      return;
+    }
+    s.allies.shift();
+  }
+  passTurn(s, random);
 }
 
 function passTurn(s: State, random: Random) {
@@ -910,9 +923,7 @@ function apply(s: State, p: PlayerID, m: Move, random: Random) {
       if (s.phase === "tarjeta") return finishTurn(s, random);
       if (s.phase !== "aliado") return closeTurn(s, random);
       s.allies = s.allies.slice(1);
-      s.arrived = {};
-      s.arrivedMissiles = {};
-      return nextAlly(s, random);
+      return nextAlly(s, random, p);
 
     case "usar": {
       phase("tarjeta");

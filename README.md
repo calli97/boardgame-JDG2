@@ -20,6 +20,9 @@ desde el panel del admin con `calli97/boardgame-JDG2` y convive con el primero.
   incorporan todos, uno por uno, empezando por quien abre.
 - **Turno:** cuando ya incorporaron todos, cada uno ataca, reagrupa y levanta
   tarjeta.
+- **Reagrupar:** de cada país salen, como mucho, los ejércitos que tenía al
+  empezar a reagrupar menos uno. Los que llegan no se mueven otra vez ni
+  liberan al que tiene que quedar. Los misiles que llegan tampoco siguen.
 - **Dados:** hasta 3 por lado, 4 con nieve o viento. Nunca hay más dados que
   los que permiten los ejércitos en juego. El empate es del defensor.
 - **Misiles:** cada uno cuesta 6 ejércitos, llega hasta 3 fronteras y destruye

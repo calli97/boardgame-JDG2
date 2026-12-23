@@ -437,8 +437,12 @@ test("reagrupar: a un limítrofe propio, sin cadenas, y no se ataca más", () =>
   const m = world({ argentina: 5, brasil: 2, sahara: 1 }, { angola: 1 });
   m.play("p1", { type: "reagrupar", from: "argentina", to: "brasil", n: 4 });
   m.reject("p1", { type: "atacar", from: "brasil", to: "colombia" }, "fase");
-  m.reject("p1", { type: "reagrupar", from: "brasil", to: "sahara", n: 3 }, "cantidad");
-  m.play("p1", { type: "reagrupar", from: "brasil", to: "sahara", n: 2 });
+  // Brasil tenía 2: sale 1, aunque ahora tenga 6.
+  m.reject("p1", { type: "reagrupar", from: "brasil", to: "sahara", n: 2 }, "cantidad");
+  m.play("p1", { type: "reagrupar", from: "brasil", to: "sahara", n: 1 });
+  m.reject("p1", { type: "reagrupar", from: "brasil", to: "argentina", n: 1 }, "cantidad");
+  // Sahara tenía 1: lo que recibe no lo habilita a mover.
+  m.reject("p1", { type: "reagrupar", from: "sahara", to: "brasil", n: 1 }, "cantidad");
   m.reject("p1", { type: "reagrupar", from: "argentina", to: "sahara", n: 1 }, "limite");
   m.play("p1", { type: "terminar" });
   assert.equal(m.state.turn, "p2");
@@ -593,6 +597,25 @@ test("pacto de agresión: es obligatorio, se turnan y queda en condominio", () =
   assert.equal(m.state.assault!.next, "p2");
   assert.deepEqual(m.active(), ["p2", "p3"]);
   assert.deepEqual(m.state.events.map((e) => e.type), ["tirada", "ataque", "anuncio"]);
+});
+
+test("condominio: un aliado con dos en el mismo turno no mueve dos veces lo mismo", () => {
+  const m = world({ argentina: 1, iran: 1, turquia: 1 }, { rusia: 5, angola: 1 });
+  patch(m, (s) => {
+    for (const country of ["iran", "turquia"]) {
+      s.condo[country] = { player: "p2", armies: country === "iran" ? 2 : 1, missiles: 0, allied: true, peace: true, breakBy: null };
+      s.allies.push({ player: "p2", country });
+    }
+    s.missiles.rusia = 1;
+  });
+  m.play("p1", { type: "terminar" });
+  m.play("p2", { type: "reagrupar", from: "rusia", to: "iran", n: 4, missiles: 1 }).play("p2", { type: "terminar" });
+  // En Irán tenía 2: hacia Turquía sale 1, y el misil que llegó tampoco sigue.
+  assert.deepEqual([m.state.phase, m.state.allies], ["aliado", [{ player: "p2", country: "turquia" }]]);
+  m.reject("p2", { type: "reagrupar", from: "iran", to: "turquia", n: 2 }, "cantidad");
+  m.reject("p2", { type: "reagrupar", from: "iran", to: "turquia", n: 0, missiles: 1 }, "cantidad");
+  m.play("p2", { type: "reagrupar", from: "iran", to: "turquia", n: 1 }).play("p2", { type: "terminar" });
+  assert.deepEqual([m.state.phase, m.state.turn], ["atacar", "p2"]);
 });
 
 test("condominio: entran los dos, no da tarjeta, el aliado reagrupa y la tregua dura una vuelta", () => {

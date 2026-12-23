@@ -90,7 +90,7 @@ export function Controls({ g, v, sel, set }: Props) {
           ) : (
             <p className="hint">
               {from ? `¿A qué país vecino tuyo pasan desde ${name(from)}?`
-                : v.phase === "aliado" ? `Podés pasar ejércitos a ${name(v.allies[0]!.country)}, el condominio nuevo.` : "Reagrupá: tocá el país del que salen los ejércitos."}
+                : v.phase === "aliado" ? `Podés pasar ejércitos a ${name(v.allies[0]!.country)}, el condominio nuevo.` : "Reagrupá: tocá el país del que salen los ejércitos. Los que muevas no se pueden volver a mover en este turno."}
             </p>
           )}
           <div className="row"><EndButton g={g} v={v} me={me} main /></div>
