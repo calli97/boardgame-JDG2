@@ -136,12 +136,3 @@ export function planEffect(prev: View, next: View): Effect | null {
   if (next.winner && !prev.winner) steps.push({ type: "victoria", player: next.winner, map: after });
   return steps.length ? steps : null;
 }
-
-/** País en el que pasa el paso, para llevar el mapa hasta ahí en pantallas chicas. */
-export function focusOf(step: Step): string | null {
-  if (step.type === "marcha") return step.to;
-  if (step.type === "cartel") return step.notice.kind === "ataque" || step.notice.kind === "misil" ? step.notice.event.to : null;
-  if (step.type === "dados" || step.type === "misil") return step.event.to;
-  if (step.type === "colocar") return Object.keys(step.puts)[0] ?? null;
-  return null;
-}

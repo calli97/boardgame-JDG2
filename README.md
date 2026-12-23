@@ -81,9 +81,17 @@ en el sistema no se anima, pero los dados se tiran igual con el botón.
 El mapa se dibuja a partir de `src/client/grid.ts`, donde cada letra es un país.
 Los tests controlan que solo se toquen los que limitan.
 
+## Pantalla
+
+El mapa se ve siempre entero, sin barras para desplazarlo: se achica o se
+agranda con el ancho que hay, y el juego le pide al host un marco de su alto.
+El botón "Pantalla" lo pone a pantalla completa (Esc o "Salir" para volver).
+Aparece si el navegador y el host lo permiten: el host tiene que poner
+`allow="fullscreen"` en el iframe, y en iPhone no existe.
+
 ## Sonido
 
-Al lado del mapa hay dos botones: uno apaga la música y otro los efectos. Todo
+Al lado del mapa hay un botón para apagar la música y otro para los efectos. Todo
 arranca con el primer toque, porque el navegador no deja sonar nada antes. Lo
 que se apaga vuelve a estar prendido al recargar: el juego corre sin acceso al
 almacenamiento del navegador. Con "reducir movimiento" no hay animaciones, así

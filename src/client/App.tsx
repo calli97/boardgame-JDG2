@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useAnimatedGame } from "@boardgames/react";
+import { gameClient, useAnimatedGame } from "@boardgames/react";
 import { LazyMotion, domAnimation } from "motion/react";
 import { continentCard, isSet, tradeValue } from "../logic/cards.ts";
 import { acting, placedSoFar, toPlace, type Move } from "../logic/game.ts";
@@ -15,14 +15,15 @@ import { DrawCard, ShowCard, TradeCards } from "./CardScenes.tsx";
 import { CONTINENT_COLORS, PLAYER_COLORS } from "./colors.ts";
 import { Controls, EMPTY, targetsAt, type Selection } from "./Controls.tsx";
 import { DiceScene } from "./DiceScene.tsx";
-import { focusOf, planEffect, type Effect } from "./effects.ts";
-import { HEIGHT, SHAPES, WIDTH } from "./map.ts";
+import { planEffect, type Effect } from "./effects.ts";
+import { FullscreenButton } from "./FullscreenButton.tsx";
 import { DropTroops, Landing, March, MissileFlight } from "./MapMoves.tsx";
 import { ObjectiveCard } from "./Objective.tsx";
 import { Pacts, Requests, withNames } from "./Pacts.tsx";
 import { SituationDeck, SituationScene, SituationSign } from "./Situation.tsx";
 import { play, startSound } from "./sound/audio.ts";
 import { cuesOf, placingCues } from "./sound/cues.ts";
+import { useFrameHeight } from "./screen.ts";
 import { SoundButtons } from "./sound/SoundButtons.tsx";
 import { Victory } from "./Victory.tsx";
 
@@ -35,6 +36,8 @@ export function App() {
     </LazyMotion>
   );
 }
+
+const resize = (height: number) => gameClient().resize(height);
 
 const isPlacing = (v: View) => v.phase === "inicio" || v.phase === "refuerzos" || v.phase === "incorporar";
 const isMoving = (v: View) => v.phase === "reagrupar" || v.phase === "aliado";
@@ -98,16 +101,9 @@ function Game({ g, v }: { g: ReturnType<typeof useAnimatedGame<View, Move, Effec
   };
   const stepKey = anim ? `${anim.id}-${index}` : "";
 
-  // En pantallas chicas el mapa se desplaza: llevarlo adonde pasa algo.
-  const wrap = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLElement>(null);
+  useFrameHeight(main, resize);
   const landed = placing && !step ? v.events.find((e) => e.type === "colocar") : undefined;
-  const focus = step ? focusOf(step) : landed && landed.player !== me ? landed.country : null;
-  useEffect(() => {
-    const el = wrap.current;
-    if (!el || !focus || el.scrollWidth <= el.clientWidth) return;
-    const [x, y] = SHAPES[focus]!.center;
-    el.scrollTo({ left: (x / WIDTH) * el.scrollWidth - el.clientWidth / 2, top: (y / HEIGHT) * el.scrollHeight - el.clientHeight / 2, behavior: "smooth" });
-  }, [focus, stepKey]);
 
   useEffect(startSound, []);
   useEffect(() => (step ? play(cuesOf(step, me)) : undefined), [stepKey]);
@@ -131,7 +127,7 @@ function Game({ g, v }: { g: ReturnType<typeof useAnimatedGame<View, Move, Effec
   const diceSeconds = !diceStep ? null : diceStep.type === "tirada" ? THROW : diceStep.type === "dados" ? VERDICT : 2;
 
   return (
-    <main>
+    <main ref={main}>
       <ul className="players">
         {v.order.map((p) => (
           <li key={p} className={(v.turn === p && v.phase !== "fin" && v.roll?.kind !== "inicio" ? "turn" : "") + (v.out.includes(p) ? " out" : "")}>
@@ -147,16 +143,17 @@ function Game({ g, v }: { g: ReturnType<typeof useAnimatedGame<View, Move, Effec
         <div className="play">
           <div className="board">
             <SituationSign v={v} nameOf={nameOf} />
-            <SoundButtons />
+            <div className="map-buttons">
+              <FullscreenButton />
+              <SoundButtons />
+            </div>
             <div className="map-frame">
-              <div className="map-wrap" ref={wrap}>
                 <Board map={map} colorOf={colorOf} nameOf={nameOf} can={can} from={shown?.from ?? sel.from} to={shown?.to ?? sel.to} puts={v.placed} blocked={blocked} zones={zones} onPick={pick}>
                   {Object.keys(v.placed).map((id) => <Landing key={`${id}-${v.placed[id]}`} id={id} n={landed?.country === id ? landed.n : 0} color={colorOf(v.turn)} />)}
                   {step?.type === "marcha" && <March key={stepKey} from={step.from} to={step.to} n={step.n} missiles={step.missiles} color={colorOf(step.player)} onEnd={onEnd} />}
                   {step?.type === "colocar" && <DropTroops key={stepKey} puts={step.puts} color={colorOf(step.player)} onEnd={onEnd} />}
                   {step?.type === "misil" && <MissileFlight key={stepKey} from={step.event.from} to={step.event.to} damage={step.event.damage} onEnd={onEnd} />}
                 </Board>
-              </div>
               {roll && (
                 <DiceScene
                   roll={roll} throwing={diceStep?.type === "tirada" ? diceStep.event.player : null} result={diceStep?.type === "dados" ? diceStep.event : null} round={diceStep?.type === "ronda" ? diceStep : null}
