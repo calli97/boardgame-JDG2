@@ -2,7 +2,7 @@
 // misiles que vuelan.
 import { useState } from "react";
 import * as m from "motion/react-m";
-import { marchTiming, route, SHAPES, WIDTH } from "./map.ts";
+import { marchTiming, PAD, route, SHAPES, WIDTH } from "./map.ts";
 import { MissileIcon, Troop } from "./Troop.tsx";
 
 /** Las fichas nuevas caen de a una sobre cada país y rebotan. */
@@ -84,7 +84,7 @@ export function MissileFlight({ from, to, damage, onEnd }: { from: string; to: s
   const [a, b] = [SHAPES[from]!.center, SHAPES[to]!.center];
   // Por el lado corto del mundo: de Chile a Australia se sale por el borde.
   const around = Math.abs(b[0] - a[0]) > WIDTH * 0.6;
-  const shift = around ? Math.sign(a[0] - b[0]) * (WIDTH + 40) : 0;
+  const shift = around ? Math.sign(a[0] - b[0]) * (WIDTH + 2 * PAD) : 0;
   const end = [b[0] + shift, b[1]] as const;
   const lift = 60 + Math.hypot(end[0] - a[0], end[1] - a[1]) * 0.25;
   const points = Array.from({ length: 25 }, (_, i) => {
