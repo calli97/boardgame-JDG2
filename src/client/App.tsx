@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { gameClient, useAnimatedGame } from "@boardgames/react";
+import { gameClient, type UseAnimatedGame } from "@boardgames/react";
 import { LazyMotion, domAnimation } from "motion/react";
 import { continentCard, isSet, tradeValue } from "../logic/cards.ts";
 import { acting, placedSoFar, toPlace, type Move } from "../logic/game.ts";
@@ -7,6 +7,7 @@ import { areNeighbors, CONTINENTS, CONTINENT_IDS, COUNTRIES, countriesOf } from 
 import { COMMON_GOAL } from "../logic/objectives.ts";
 import { armiesAt, holdsContinent, isAt, isBlocked, missilesAt, movable, movableMissiles, openCountries, ownedBy, presentIn, soleOwner, type View } from "../logic/state.ts";
 import { missileReach } from "../logic/pacts.ts";
+import { useAnimated, useMotionOn } from "./animated.ts";
 import { Banner } from "./Banner.tsx";
 import { THROW, VERDICT } from "./BattleDice.tsx";
 import { Board } from "./Board.tsx";
@@ -15,9 +16,11 @@ import { DrawCard, ShowCard, TradeCards } from "./CardScenes.tsx";
 import { CONTINENT_COLORS, PLAYER_COLORS } from "./colors.ts";
 import { Controls, EMPTY, targetsAt, type Selection } from "./Controls.tsx";
 import { DiceScene } from "./DiceScene.tsx";
+import { useSteps } from "./drawing.ts";
 import { planEffect, type Effect } from "./effects.ts";
 import { FullscreenButton } from "./FullscreenButton.tsx";
 import { DropTroops, Landing, March, MissileFlight } from "./MapMoves.tsx";
+import { MotionButton } from "./MotionButton.tsx";
 import { ObjectiveCard } from "./Objective.tsx";
 import { Pacts, Requests, withNames } from "./Pacts.tsx";
 import { SituationDeck, SituationScene, SituationSign } from "./Situation.tsx";
@@ -28,8 +31,7 @@ import { SoundButtons } from "./sound/SoundButtons.tsx";
 import { Victory } from "./Victory.tsx";
 
 export function App() {
-  // Una jugada puede encadenar dados, marcha y tarjetas: más margen que los 6 s de siempre.
-  const g = useAnimatedGame<View, Move, Effect>(planEffect, { timeoutMs: 15000 });
+  const g = useAnimated<View, Move, Effect>(planEffect);
   return (
     <LazyMotion features={domAnimation} strict>
       {g.ready && g.view ? <Game g={g} v={g.view} /> : <p className="pad">Cargando…</p>}
@@ -55,7 +57,7 @@ function sources(v: View, me: string): string[] {
       : targets(v, me, id, false).length > 0 || (missilesAt(v, id, me) > 0 && targets(v, me, id, true).length > 0) || (armiesAt(v, id, me) >= 2 && targetsAt(v, me, id, id, false).length > 0 && v.condo[id] !== undefined));
 }
 
-function Game({ g, v }: { g: ReturnType<typeof useAnimatedGame<View, Move, Effect>>; v: View }) {
+function Game({ g, v }: { g: UseAnimatedGame<View, Move, Effect>; v: View }) {
   const me = g.me;
   const colorOf = (p: string) => v.color[p]!;
   const nameOf = g.nameOf;
@@ -90,17 +92,9 @@ function Game({ g, v }: { g: ReturnType<typeof useAnimatedGame<View, Move, Effec
   };
 
   // Pasos de la animación en curso.
-  const anim = g.animation;
-  const [progress, setProgress] = useState({ id: 0, i: 0 });
-  const index = anim && progress.id === anim.id ? progress.i : 0;
-  const step = anim ? anim.effect[index] : undefined;
-  const onEnd = () => {
-    if (!anim) return;
-    if (index + 1 < anim.effect.length) setProgress({ id: anim.id, i: index + 1 });
-    else anim.done();
-  };
-  const stepKey = anim ? `${anim.id}-${index}` : "";
+  const { playing: anim, step, stepKey, onEnd } = useSteps(g);
 
+  const moving = useMotionOn();
   const main = useRef<HTMLElement>(null);
   useFrameHeight(main, resize);
   const landed = placing && !step ? v.events.find((e) => e.type === "colocar") : undefined;
@@ -127,7 +121,7 @@ function Game({ g, v }: { g: ReturnType<typeof useAnimatedGame<View, Move, Effec
   const diceSeconds = !diceStep ? null : diceStep.type === "tirada" ? THROW : diceStep.type === "dados" ? VERDICT : 2;
 
   return (
-    <main ref={main}>
+    <main ref={main} className={moving ? undefined : "still"}>
       <ul className="players">
         {v.order.map((p) => (
           <li key={p} className={(v.turn === p && v.phase !== "fin" && v.roll?.kind !== "inicio" ? "turn" : "") + (v.out.includes(p) ? " out" : "")}>
@@ -145,11 +139,12 @@ function Game({ g, v }: { g: ReturnType<typeof useAnimatedGame<View, Move, Effec
             <SituationSign v={v} nameOf={nameOf} />
             <div className="map-buttons">
               <FullscreenButton />
+              <MotionButton />
               <SoundButtons />
             </div>
             <div className="map-frame">
                 <Board map={map} colorOf={colorOf} nameOf={nameOf} can={can} from={shown?.from ?? sel.from} to={shown?.to ?? sel.to} puts={v.placed} blocked={blocked} zones={zones} onPick={pick}>
-                  {Object.keys(v.placed).map((id) => <Landing key={`${id}-${v.placed[id]}`} id={id} n={landed?.country === id ? landed.n : 0} color={colorOf(v.turn)} />)}
+                  {Object.keys(v.placed).map((id) => <Landing key={`${id}-${v.placed[id]}`} id={id} n={moving && landed?.country === id ? landed.n : 0} color={colorOf(v.turn)} />)}
                   {step?.type === "marcha" && <March key={stepKey} from={step.from} to={step.to} n={step.n} missiles={step.missiles} color={colorOf(step.player)} onEnd={onEnd} />}
                   {step?.type === "colocar" && <DropTroops key={stepKey} puts={step.puts} color={colorOf(step.player)} onEnd={onEnd} />}
                   {step?.type === "misil" && <MissileFlight key={stepKey} from={step.event.from} to={step.event.to} damage={step.event.damage} onEnd={onEnd} />}
