@@ -157,8 +157,8 @@ function Game({ g, v }: { g: ReturnType<typeof useAnimatedGame<View, Move, Effec
               {roll && (
                 <DiceScene
                   roll={roll} throwing={diceStep?.type === "tirada" ? diceStep.event.player : null} result={diceStep?.type === "dados" ? diceStep.event : null} round={diceStep?.type === "ronda" ? diceStep : null}
-                  me={me} playing={me !== null && !v.out.includes(me)} busy={g.busy} nameOf={nameOf} colorOf={colorOf}
-                  onThrow={(player) => g.sendMove(player ? { type: "tirar", player } : { type: "tirar" })} seconds={diceSeconds} stepKey={stepKey} onEnd={onEnd}
+                  me={me} busy={g.busy} nameOf={nameOf} colorOf={colorOf}
+                  onThrow={() => g.sendMove({ type: "tirar" })} seconds={diceSeconds} stepKey={stepKey} onEnd={onEnd}
                 />
               )}
               {!anim && v.phase === "situacion" && <SituationDeck mine={v.turn === me} name={nameOf(v.turn)} busy={g.busy} onFlip={() => g.sendMove({ type: "darVuelta" })} />}

@@ -21,8 +21,8 @@ export type Move =
   /** Terminó de colocar. */
   | { type: "listo" }
   | { type: "darVuelta" }
-  /** Tirar los dados propios, o los de otro que no está (`player`). */
-  | { type: "tirar"; player?: PlayerID }
+  /** Tirar los dados propios: nadie tira por otro. */
+  | { type: "tirar" }
   /** `target`: a cuál de los dueños, si es un condominio. `from` = `to`: desde adentro. */
   | { type: "atacar"; from: string; to: string; target?: PlayerID }
   | { type: "misil"; from: string; to: string; target?: PlayerID }
@@ -317,17 +317,15 @@ function announce(s: State, player: PlayerID, from: string, to: string, defender
   s.events.push({ type: "anuncio", player, ally, defender, from, to });
 }
 
-/** `by` tira los dados de `p`: los suyos, o los de otro que no está para tirarlos. */
-function throwDice(s: State, by: PlayerID, p: PlayerID, random: Random) {
+/** `p` tira sus dados. */
+function throwDice(s: State, p: PlayerID, random: Random) {
   const r = s.roll!;
-  check(r.waiting.indexOf(p) >= 0, "dados", p === by ? "ahora no te toca tirar" : "ese jugador no tiene que tirar");
-  check(p === by || r.waiting.indexOf(by) < 0, "dados", "primero tirá los tuyos");
+  check(r.waiting.indexOf(p) >= 0, "dados", "ahora no te toca tirar");
   const dice: number[] = [];
   for (let i = 0; i < r.count[p]!; i++) dice.push(random.die(6));
   r.dice[p] = dice.sort((a, b) => b - a);
   r.waiting = r.waiting.filter((x) => x !== p);
-  s.events.push({ type: "tirada", player: p, by, dice, roll: JSON.parse(JSON.stringify(r)) as Roll });
-  if (p !== by) log(s, `${at(by)} tiró los dados de ${at(p)}`);
+  s.events.push({ type: "tirada", player: p, dice, roll: JSON.parse(JSON.stringify(r)) as Roll });
   if (r.waiting.length) return;
 
   s.roll = null;
@@ -813,7 +811,7 @@ function apply(s: State, p: PlayerID, m: Move, random: Random) {
   if (m.type === "tirar") {
     check(s.phase === "dados", "fase", "ahora no hay que tirar los dados");
     check(s.order.indexOf(p) >= 0 && isAlive(s, p), "turno", "ya no estás en juego");
-    return throwDice(s, p, m.player === undefined ? p : m.player, random);
+    return throwDice(s, p, random);
   }
   check(p === (s.phase === "dados" ? s.turn : acting(s)) || m.type === "retirarse", "turno", "no es tu turno");
   const phase = (...ok: string[]) => {

@@ -90,8 +90,8 @@ export type GameEvent =
   | { type: "situacion"; card: string }
   /** `ally`: es un ataque de a dos. */
   | { type: "anuncio"; player: PlayerID; ally: PlayerID | null; defender: PlayerID; from: string; to: string }
-  /** Alguien tiró sus dados. `by`: quién los tiró, si no fue el dueño. */
-  | { type: "tirada"; player: PlayerID; by: PlayerID; dice: number[]; roll: Roll }
+  /** Alguien tiró sus dados. */
+  | { type: "tirada"; player: PlayerID; dice: number[]; roll: Roll }
   /** Empate al ver quién empieza: vuelven a tirar esos. */
   | { type: "desempate"; players: PlayerID[] }
   | { type: "empieza"; player: PlayerID }

@@ -63,7 +63,7 @@ export function botMove(v: View, me: string, rng: Pick<Random, "int">): Move {
     case "situacion":
       return { type: "darVuelta" };
     case "dados":
-      return v.roll!.waiting.includes(me) ? { type: "tirar" } : { type: "tirar", player: v.roll!.waiting[0]! };
+      return { type: "tirar" };
     case "aliado":
     case "reagrupar": {
       const zone = (id: string) => v.pacts.some((x) => x.kind === "zona" && x.country === id);

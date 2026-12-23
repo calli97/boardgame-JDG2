@@ -374,25 +374,26 @@ test("bloqueo: no recibe ejércitos hasta que se abre, y nunca si es el único p
   put(m, "p1", { uruguay: 4 });
 });
 
-test("ataque: cada uno tira sus dados, en cualquier orden, y otro puede tirar por el que no está", () => {
+test("ataque: cada uno tira sus dados, en cualquier orden, y nadie tira por otro", () => {
   const m = world({ argentina: 9 }, { brasil: 9 });
   m.play("p1", { type: "atacar", from: "argentina", to: "brasil" });
   assert.deepEqual(m.active(), ["p1", "p2"]);
   assert.deepEqual(m.state.roll!.count, { p1: 3, p2: 3 });
   m.reject("p1", { type: "atacar", from: "argentina", to: "brasil" }, "fase");
   m.reject("p1", { type: "terminar" }, "fase");
-  // Primero los propios; y nadie tira dos veces ni por quien no tiene que tirar.
-  m.reject("p1", { type: "tirar", player: "p2" }, "dados");
   m.reject("p3", { type: "tirar" }, "dados");
   m.play("p2", { type: "tirar" });
   m.reject("p2", { type: "tirar" }, "dados");
   assert.equal(m.state.armies.argentina! + m.state.armies.brasil!, 18);
   const mine = m.state.roll!.dice.p2;
-  m.play("p3", { type: "tirar", player: "p1" });
+  // El que ya tiró y el que no juega el ataque no pueden tirar por el que falta.
+  for (const p of ["p2", "p3"]) m.reject(p, { type: "tirar", player: "p1" } as Move, "dados");
+  assert.deepEqual(m.active(), ["p1"]);
+  m.play("p1", { type: "tirar" });
   const s = m.state;
   assert.deepEqual([s.phase, s.roll, s.armies.argentina! + s.armies.brasil!], ["atacar", null, 15]);
   const [thrown, e] = s.events;
-  assert.ok(thrown!.type === "tirada" && thrown!.by === "p3" && thrown!.player === "p1");
+  assert.ok(thrown!.type === "tirada" && thrown!.player === "p1");
   assert.ok(e!.type === "ataque" && e!.defense.join() === mine!.join());
 });
 

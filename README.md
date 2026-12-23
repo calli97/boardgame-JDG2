@@ -65,9 +65,8 @@ Lo que en el tablero se hace con la mano, lo hace cada jugador, y todos lo ven:
 
 - **Dados:** nadie tira solo. En un ataque, el atacante y el defensor tocan
   "Tirar los dados", en cualquier orden;
-  también tiran todos para ver quién empieza y en una crisis. Si
-  alguien no está, a los 10 segundos cualquier otro que siga en juego puede
-  tirar por él, y queda anotado en las últimas jugadas.
+  también tiran todos para ver quién empieza y en una crisis. Cada
+  uno tira solo los suyos: si alguien tarda, se lo espera.
 - **Colocar:** cada ejército cae en el mapa al tocar el país, a la vista de
   todos. Se puede sacar hasta tocar "Listo".
 - **Situación:** quien abre la vuelta da vuelta la tarjeta. Después queda un
