@@ -269,15 +269,36 @@ test("misiles: 3, 2 o 1 según la distancia, con los ejemplos del manual", () =>
   assert.deepEqual(["australia", "sumatra", "filipinas", "tonga"].map((id) => m.state.armies[id]), [7, 8, 8, 8]);
   assert.equal(m.state.missiles.nuevazelanda, 4);
   m.reject("p1", { type: "misil", from: "nuevazelanda", to: "malasia" }, "misil");
-  // Con tantos ejércitos como destruiría, no se puede.
-  patch(m, (s) => { s.armies.tasmania = 3; });
-  m.reject("p1", { type: "misil", from: "nuevazelanda", to: "tasmania" }, "misil");
   // Escudo: hacen falta más misiles que los del atacado.
   patch(m, (s) => { s.missiles.australia = 1; });
   m.reject("p1", { type: "misil", from: "argentina", to: "australia" }, "misil");
   patch(m, (s) => { s.missiles.argentina = 2; });
   fire("australia", "argentina");
   assert.equal(m.state.armies.australia, 5);
+});
+
+test("misiles: al atacado siempre le queda 1, y se cuenta el daño real", () => {
+  const m = world({ nuevazelanda: 1 }, { tasmania: 3, australia: 2, tonga: 1 });
+  patch(m, (s) => { s.missiles.nuevazelanda = 5; });
+  const fire = (to: string) => {
+    m.play("p1", { type: "misil", from: "nuevazelanda", to });
+    const hit = m.state.events.filter((e) => e.type === "misil").at(-1);
+    return [m.state.armies[to], hit?.type === "misil" && hit.damage];
+  };
+  assert.deepEqual(fire("tasmania"), [1, 2]); // a 1 frontera destruiría 3
+  assert.deepEqual(fire("australia"), [1, 1]); // a 2 fronteras destruiría 2
+  patch(m, (s) => { s.armies.tasmania = 2; });
+  assert.deepEqual(fire("tasmania"), [1, 1]);
+  // Con 1 solo no destruiría nada: no se puede, y el misil no se gasta.
+  for (const to of ["tasmania", "tonga"]) m.reject("p1", { type: "misil", from: "nuevazelanda", to }, "misil");
+  assert.equal(m.state.missiles.nuevazelanda, 2);
+  // En un condominio cuenta solo lo del atacado.
+  patch(m, (s) => {
+    s.armies.tasmania = 5;
+    s.condo.tasmania = { player: "p3", armies: 2, missiles: 0, allied: true, peace: true, breakBy: null };
+  });
+  m.play("p1", { type: "misil", from: "nuevazelanda", to: "tasmania", target: "p3" });
+  assert.deepEqual([m.state.armies.tasmania, m.state.condo.tasmania?.armies], [5, 1]);
 });
 
 test("conquistar: pasan de 1 a 3, y el misil capturado sirve en el mismo turno", () => {

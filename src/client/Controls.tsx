@@ -225,7 +225,7 @@ function Attack({ g, v, me, sel, set }: Props & { me: string }) {
           {targetsAt(v, me, from, to, aiming).map((q) =>
             aiming ? (
               <button key={q} className="attack" disabled={g.busy} onClick={() => g.sendMove({ type: "misil", from, to, target: q })}>
-                🚀 Tirar a {name(to)}{which(q)}: destruye {missileDamage(missileReach(v, me, from)[to]!)}
+                🚀 Tirar a {name(to)}{which(q)}: destruye {missileDamage(v, to, q, missileReach(v, me, from)[to]!)}
               </button>
             ) : (
               <span key={q} className="row">
@@ -238,7 +238,7 @@ function Attack({ g, v, me, sel, set }: Props & { me: string }) {
       ) : (
         <p className="hint">
           {!from ? "Atacá: tocá un país tuyo con 2 ejércitos o más, o con misiles."
-            : aiming ? "Tocá el blanco del misil: hasta 3 fronteras." : `¿A quién ataca ${name(from)}? Tocá un país vecino.`}
+            : aiming ? "Tocá el blanco del misil: hasta 3 fronteras y con 2 ejércitos o más." : `¿A quién ataca ${name(from)}? Tocá un país vecino.`}
         </p>
       )}
       <div className="row">

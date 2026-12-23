@@ -85,8 +85,9 @@ export function missileReach(s: Table, p: PlayerID, from: string): Record<string
   delete dist[from];
   return dist;
 }
-/** Ejércitos que destruye según la distancia: 3, 2 o 1. */
-export const missileDamage = (distance: number): number => MISSILE_RANGE + 1 - distance;
+/** Ejércitos que le destruye a `q`: 3, 2 o 1 según la distancia, pero siempre le deja 1. */
+export const missileDamage = (s: Table, to: string, q: PlayerID, distance: number): number =>
+  Math.min(MISSILE_RANGE + 1 - distance, armiesAt(s, to, q) - 1);
 
 /** Por qué no se puede tirar ese misil, o null. */
 export function missileError(s: Table, p: PlayerID, from: string, to: string, q: PlayerID): string | null {
@@ -98,7 +99,7 @@ export function missileError(s: Table, p: PlayerID, from: string, to: string, q:
   if (!distance) return "está fuera del alcance, o habría que sobrevolar un pacto";
   const shield = occupants(s, to).reduce((n, x) => n + missilesAt(s, to, x), 0);
   if (missilesAt(s, from, p) <= shield) return `hay ${shield} en ${COUNTRIES[to]!.name}: necesitás más misiles que esos`;
-  if (armiesAt(s, to, q) <= missileDamage(distance)) return "ese país tiene muy pocos ejércitos para un misil";
+  if (missileDamage(s, to, q, distance) < 1) return "a ese país le queda 1 solo ejército: el misil no destruiría nada";
   return null;
 }
 

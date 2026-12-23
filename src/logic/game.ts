@@ -855,7 +855,7 @@ function apply(s: State, p: PlayerID, m: Move, random: Random) {
       const q = targetAt(s, p, to, m.target);
       const err = missileError(s, p, from, to, q);
       if (err) fail("misil", err);
-      const damage = missileDamage(missileReach(s, p, from)[to]!);
+      const damage = missileDamage(s, to, q, missileReach(s, p, from)[to]!);
       addForces(s, from, p, 0, -1);
       addForces(s, to, q, -damage);
       s.events.push({ type: "misil", player: p, defender: q, from, to, damage });

@@ -26,7 +26,9 @@ desde el panel del admin con `calli97/boardgame-JDG2` y convive con el primero.
 - **Dados:** hasta 3 por lado, 4 con nieve o viento. Nunca hay más dados que
   los que permiten los ejércitos en juego. El empate es del defensor.
 - **Misiles:** cada uno cuesta 6 ejércitos, llega hasta 3 fronteras y destruye
-  menos cuanto más lejos cae. Nunca deja un país vacío.
+  3, 2 o 1 según cuántas fronteras cruza. Al país atacado siempre le queda 1
+  ejército como mínimo: con 3 ejércitos y un misil de 3, pierde 2. Si ya tiene
+  1 solo, no se le puede tirar.
 - **Bloqueos, tarjetas de continente, canjes y pactos:** según el reglamento.
 
 ### Lo que el reglamento deja abierto

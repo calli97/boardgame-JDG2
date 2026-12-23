@@ -21,7 +21,7 @@ test("en partidas enteras cada paso suena, y se usan todos los efectos que hay",
       used.add(c.sound);
     }
   };
-  for (const seed of ["fx", "fy", "fz", "ga", "gb"]) {
+  for (const seed of ["fx", "gc", "fz", "ga", "gb"]) {
     const m = new TestMatch<State, Move, View>(game, { players: makePlayers(4, COLORS), seed });
     for (let i = 0; i < 20000 && !m.isOver(); i++) {
       const p = m.active()[0]!;
