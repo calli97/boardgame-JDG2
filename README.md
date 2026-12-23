@@ -91,10 +91,10 @@ Aparece si el navegador y el host lo permiten: el host tiene que poner
 
 ## Sonido
 
-Al lado del mapa hay un botón para apagar la música y otro para los efectos. Todo
-arranca con el primer toque, porque el navegador no deja sonar nada antes. Lo
-que se apaga vuelve a estar prendido al recargar: el juego corre sin acceso al
-almacenamiento del navegador. Con "reducir movimiento" no hay animaciones, así
+Al lado del mapa, la música y los efectos tienen cada uno un botón para
+apagarlos y una barra de volumen. Todo arranca con el primer toque, porque el
+navegador no deja sonar nada antes. Al recargar vuelven prendidos y al máximo: el
+juego corre sin acceso al almacenamiento del navegador. Con "reducir movimiento" no hay animaciones, así
 que solo suenan la música y las tropas que se colocan.
 
 Qué suena en cada paso está en `src/client/sound/cues.ts`. Las dos piezas de
